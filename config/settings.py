@@ -128,6 +128,21 @@ SANDCORP_KIT: dict[str, object] = {
         "ALLOWED_ORIGINS": env.items("MCP_ALLOWED_ORIGINS"),
         "SERVER_NAME": "design-vault",
         "SERVER_VERSION": "0.1.0",
+        # 감사에 값을 남기는 인자. 그 밖(claim_id·design·reason 등)은 길이만 남는다.
+        "AUDIT_ARGS": {
+            "*": [
+                "id",
+                "status",
+                "kind",
+                "viewport",
+                "page",
+                "content_type",
+                "size",
+                "slug",
+                "version",
+                "track",
+            ]
+        },
     },
     "PERM": {
         "ROLES": {

@@ -7,6 +7,7 @@ from django.db.models import Q
 from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.fields import FieldRule, FieldRules
 from sandcorp_kit.core.models import TenantScoped
+from sandcorp_kit.core.transitions import NOW, Edge, StateMachine
 from sandcorp_kit.storage.models import StoredFile
 
 
@@ -55,6 +56,26 @@ class DesignRequest(TenantScoped):
 
     def __str__(self) -> str:
         return self.source_key
+
+
+_STATUS = DesignRequest.Status
+# 요청 상태는 이 간선으로만 바뀐다.
+REQUEST_STATES = StateMachine(
+    DesignRequest,
+    kinds={
+        _STATUS.QUEUED: "open",
+        _STATUS.RUNNING: "leased",
+        _STATUS.READY: "done",
+        _STATUS.FAILED: "failed",
+    },
+    initial=[_STATUS.QUEUED],
+    edges={
+        "claim": Edge([_STATUS.QUEUED], _STATUS.RUNNING),
+        "reclaim": Edge([_STATUS.RUNNING], _STATUS.RUNNING, where=Q(claim_expires_at__lte=NOW)),
+        "submit": Edge([_STATUS.RUNNING], _STATUS.READY),
+        "fail": Edge([_STATUS.RUNNING], _STATUS.FAILED),
+    },
+)
 
 
 class Design(TenantScoped):

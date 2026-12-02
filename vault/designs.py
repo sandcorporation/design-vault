@@ -1,13 +1,30 @@
-"""디자인 저장. slug·version·`design_md`·`skill_md` 는 여기서만 만든다."""
+"""디자인 저장·제출. slug·version·`design_md`·`skill_md` 는 여기서만 만든다."""
 
 import hashlib
+from typing import cast
 
 from django.db import connection, transaction
 
-from vault.design_schema import validate_design
+from vault.claims import fenced, finish
+from vault.design_schema import DesignData, DesignRejected, validate_design
 from vault.models import Design, DesignRequest
 from vault.render import design_md, skill_md
+from vault.screenshots import attach_screenshots
 from vault.sources import slug_base
+
+
+def submit_design(claim_id: str, payload: object) -> Design:
+    """claim 을 확인하고 검증·저장·스크린샷 연결·ready 를 한 트랜잭션으로 한다."""
+    with fenced(claim_id) as request:
+        design = store_design(request, payload)
+        if design.source["type"] != request.source_type:
+            raise DesignRejected(
+                "원천 종류가 요청과 다릅니다.", fields={"source.type": ["mismatch"]}
+            )
+        # store_design 의 규격 검사를 지났으므로 모양이 정해져 있다.
+        attach_screenshots(request, design, cast(DesignData, payload)["screenshots"])
+        finish(request, "submit")
+    return design
 
 
 def store_design(request: DesignRequest, payload: object) -> Design:
