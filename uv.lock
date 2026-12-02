@@ -306,7 +306,7 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.25" },
     { name = "pillow", specifier = ">=12" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3" },
-    { name = "sandcorp-kit", extras = ["auth", "mcp", "s3"], git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.6.1" },
+    { name = "sandcorp-kit", extras = ["auth", "mcp", "s3"], git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.6.2" },
     { name = "selectolax", specifier = ">=1.0,<2" },
     { name = "tinycss2", specifier = ">=1.4" },
 ]
@@ -1020,8 +1020,8 @@ wheels = [
 
 [[package]]
 name = "sandcorp-kit"
-version = "0.6.1"
-source = { git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.6.1#16e2820980bd90a0796f476e0ef04005c7e8a8eb" }
+version = "0.6.2"
+source = { git = "https://github.com/sandcorporation/sandcorp-kit.git?subdirectory=django&tag=django-v0.6.2#a549a5649255c63abd4dab449131c336bfc2608e" }
 dependencies = [
     { name = "django" },
 ]
