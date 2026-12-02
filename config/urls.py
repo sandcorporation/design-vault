@@ -1,14 +1,12 @@
 from django.urls import URLPattern, URLResolver, include, path
-from sandcorp_kit.auth.http import auth_urls
+from sandcorp_kit.auth.http import social_urls
 from sandcorp_kit.auth.resource import resource_urls
 from sandcorp_kit.mcp.http import mcp_urls
 from sandcorp_kit.storage.http import object_view
 
-# 사람 로그인은 설정 OIDC 하나뿐이다. 키트 세션 HTTP 중 그 두 길만 연다(비밀번호·계정 입구 없음).
-_SOCIAL = ("kit-auth-social-start", "kit-auth-social-callback")
-
 urlpatterns: list[URLPattern | URLResolver] = [
-    path("kit/auth/", include([route for route in auth_urls() if route.name in _SOCIAL])),
+    # 사람 로그인은 설정 OIDC 하나뿐이다. 소셜 시작·콜백만 열고 신원 연결(link)은 받지 않는다.
+    path("kit/auth/", include(social_urls(link=False))),
     path("", include("sandcorp_kit.core.urls")),
     path("", include(resource_urls())),
     path("", include(mcp_urls())),

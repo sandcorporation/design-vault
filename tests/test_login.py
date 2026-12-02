@@ -21,6 +21,7 @@ from tests.factories import user_with_sub
 pytestmark = pytest.mark.django_db
 
 START = "/kit/auth/social/sandcorp/start/"
+CALLBACK = "/kit/auth/social/sandcorp/callback/"
 OTHER_ISSUER = "https://other-idp.example.test"
 
 
@@ -46,7 +47,7 @@ def _sign_in(client: Client, fake: FakeOidcIssuer, sub: str, next_path: str = "/
     started = client.get(START, {"next": next_path})
     assert started.status_code == 302, started.content
     query = fake.authorize(started["Location"], sub=sub)
-    return client.get("/kit/auth/social/sandcorp/callback/", query)
+    return client.get(CALLBACK, query)
 
 
 def _signed_in(client: Client) -> bool:
@@ -122,6 +123,20 @@ def test_id_token_from_another_issuer_is_refused(client: Client, issuer: FakeOid
 def test_identity_of_another_issuer_is_403(client: Client, linked_issuer: str) -> None:
     client.force_login(user_with_sub("owner-sub", issuer=linked_issuer))
     assert client.get("/").status_code == 403
+
+
+def test_link_intent_is_refused(client: Client, issuer: FakeOidcIssuer) -> None:
+    """허용 목록 안 사람이 로그인한 뒤에도 신원 연결은 시작·콜백 모두 거부한다."""
+    with override_settings(DESIGN_VAULT_ALLOWED_SUBS=frozenset({"owner-sub", "second-sub"})):
+        assert _sign_in(client, issuer, "owner-sub").status_code == 302
+        assert client.get(START, {"intent": "link"}).status_code == 400
+
+        with override_settings(ROOT_URLCONF="tests.link_open_urls"):
+            started = client.get(START, {"intent": "link"})
+        assert started.status_code == 302, started.content
+        query = issuer.authorize(started["Location"], sub="second-sub")
+        assert client.get(CALLBACK, query).status_code == 400
+    assert list(ExternalIdentity.objects.values_list("provider_sub", flat=True)) == ["owner-sub"]
 
 
 @pytest.mark.parametrize(
