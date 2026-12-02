@@ -1,0 +1,48 @@
+"""시험 설정. 값은 모두 가짜다."""
+
+from config.settings import *
+
+DEBUG = False
+SECRET_KEY = "test-only-secret-key-not-used-anywhere-else-0123456789"
+ALLOWED_HOSTS = ["testserver"]
+SESSION_COOKIE_SECURE = False
+CSRF_COOKIE_SECURE = False
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+DESIGN_VAULT_ALLOWED_SUBS = frozenset({"owner-sub"})
+DESIGN_VAULT_LOGIN_PROVIDER = "oidc"
+
+TEST_ISSUER = "https://idp.example.test"
+DESIGN_VAULT_OIDC_ISSUER = TEST_ISSUER
+MCP_RESOURCE_URL = "https://vault.example.test/mcp"
+
+SANDCORP_KIT = {
+    **SANDCORP_KIT,
+    "TESTING": True,
+    "AUTH": {
+        "MODES": ["session", "resource_server"],
+        "KEY_ENCRYPTION_KEY": "test-only-key-encryption-key",
+        "PROTECTED_PATHS": ["/mcp"],
+        "RESOURCES": [MCP_RESOURCE_URL],
+        "LOGIN_URL": LOGIN_URL,
+        "TRUSTED_ISSUERS": [
+            {
+                "iss": TEST_ISSUER,
+                "jwks_uri": f"{TEST_ISSUER}/.well-known/jwks.json",
+                "audience": MCP_RESOURCE_URL,
+                "typ": ["JWT", "at+jwt"],
+                "scope_map": {"design:read": "design.read", "design:write": "design.write"},
+            }
+        ],
+    },
+    "MCP": {
+        "RESOURCE": MCP_RESOURCE_URL,
+        "ALLOWED_ORIGINS": [],
+        "SERVER_NAME": "design-vault",
+        "SERVER_VERSION": "0.1.0",
+    },
+    "OUTBOUND": {"ALLOW": []},
+    # 저장소 바인딩 없음 → 시험에서는 메모리 fake.
+    "SLOTS": {},
+    "ADAPTERS": {},
+}

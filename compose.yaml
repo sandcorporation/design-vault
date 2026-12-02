@@ -1,0 +1,18 @@
+# 로컬 개발·시험용. 비밀번호는 로컬 전용 가짜 값이다.
+name: design-vault-dev
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: design_vault
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: design_vault
+    ports:
+      - "127.0.0.1:${DEV_DB_PORT:-45432}:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "design_vault", "-d", "design_vault"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

@@ -1,0 +1,47 @@
+name: pr-check
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: make lint typecheck
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    services:
+      db:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: design_vault
+          POSTGRES_PASSWORD: local-only
+          POSTGRES_DB: design_vault
+        ports:
+          - 45432:5432
+        options: >-
+          --health-cmd "pg_isready -U design_vault -d design_vault"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      TEST_CPU_LIMIT: "1.5"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: make test
