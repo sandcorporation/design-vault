@@ -119,6 +119,18 @@ def test_id_token_from_another_issuer_is_refused(client: Client, issuer: FakeOid
     assert not _signed_in(client)
 
 
+def test_rs256_setting_refuses_eddsa_token(client: Client, issuer: FakeOidcIssuer) -> None:
+    auth = settings.SANDCORP_KIT["AUTH"]
+    provider = {**auth["PROVIDERS"]["sandcorp"], "id_token_alg": "RS256"}
+    kit = {**settings.SANDCORP_KIT, "AUTH": {**auth, "PROVIDERS": {"sandcorp": provider}}}
+    issuer.tamper["id_token_alg"] = "EdDSA"
+    with override_settings(SANDCORP_KIT=kit):
+        refused = _sign_in(client, issuer, "owner-sub")
+    assert (refused.status_code, refused.json()["reason"]) == (400, "token")
+    assert not _signed_in(client)
+    assert User.objects.count() == 0
+
+
 @pytest.mark.parametrize("linked_issuer", ["", OTHER_ISSUER])
 def test_identity_of_another_issuer_is_403(client: Client, linked_issuer: str) -> None:
     client.force_login(user_with_sub("owner-sub", issuer=linked_issuer))
@@ -195,7 +207,7 @@ _ENV = {
 
 
 def _production(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> dict[str, Any]:
-    for name in [*_ENV, "DESIGN_VAULT_LOGIN_PROVIDER"]:
+    for name in [*_ENV, "DESIGN_VAULT_LOGIN_PROVIDER", "OIDC_ID_TOKEN_ALG"]:
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -218,6 +230,7 @@ def test_env_declares_one_provider_that_passes_kit_checks(monkeypatch: pytest.Mo
             "client_secret": _ENV["OIDC_CLIENT_SECRET"],
             "redirect_uri": _ENV["OIDC_REDIRECT_URI"],
             "scope": "openid",
+            "id_token_alg": "EdDSA",
         }
     }
     assert kit["AUTH"]["ALLOW_SOCIAL_LOGIN"] == "vault.access.allow_social_login"
@@ -226,6 +239,14 @@ def test_env_declares_one_provider_that_passes_kit_checks(monkeypatch: pytest.Mo
     # 검사가 실제로 이 설정을 본다.
     plain_http = _production(monkeypatch, {**_ENV, "OIDC_ISSUER": "http://idp.example.test"})
     assert _auth_errors(plain_http) == ["kit_auth.E010"]
+
+
+def test_id_token_alg_env_is_checked_by_the_kit(monkeypatch: pytest.MonkeyPatch) -> None:
+    rs256 = _production(monkeypatch, {**_ENV, "OIDC_ID_TOKEN_ALG": "RS256"})
+    assert rs256["AUTH"]["PROVIDERS"]["sandcorp"]["id_token_alg"] == "RS256"
+    assert _auth_errors(rs256) == []
+    unknown = _production(monkeypatch, {**_ENV, "OIDC_ID_TOKEN_ALG": "HS256"})
+    assert _auth_errors(unknown) == ["kit_auth.E010"]
 
 
 @pytest.mark.parametrize("missing", ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"])
