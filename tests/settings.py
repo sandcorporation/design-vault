@@ -12,6 +12,8 @@ PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 DESIGN_VAULT_ALLOWED_SUBS = frozenset({"owner-sub"})
 DESIGN_VAULT_LOGIN_PROVIDER = "oidc"
 
+DESIGN_VAULT_RESOLVER = "tests.fakes.resolve"
+
 TEST_ISSUER = "https://idp.example.test"
 DESIGN_VAULT_OIDC_ISSUER = TEST_ISSUER
 MCP_RESOURCE_URL = "https://vault.example.test/mcp"

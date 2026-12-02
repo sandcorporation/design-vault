@@ -77,6 +77,8 @@ DESIGN_VAULT_ALLOWED_SUBS = frozenset(env.items("DESIGN_VAULT_ALLOWED_SUBS"))
 DESIGN_VAULT_LOGIN_PROVIDER = env.text("DESIGN_VAULT_LOGIN_PROVIDER", "oidc")
 LOGIN_URL = "/login"
 
+DESIGN_VAULT_RESOLVER = "sandcorp_kit.core.outbound.wire.system_resolver"
+
 # ── 키트 ────────────────────────────────────────────────────────────────────
 MCP_RESOURCE_URL = env.text("MCP_RESOURCE_URL", "http://localhost:8000/mcp")
 DESIGN_VAULT_OIDC_ISSUER = env.text("OIDC_ISSUER")

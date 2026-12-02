@@ -10,6 +10,8 @@ dependencies = [
     "pillow>=12",
     "jsonschema>=4.25",
     "gunicorn>=23",
+    "selectolax>=1.0,<2",
+    "tinycss2>=1.4",
 ]
 
 [dependency-groups]
@@ -64,6 +66,10 @@ strict = true
 plugins = ["mypy_django_plugin.main"]
 files = ["config", "vault", "tests", "conftest.py", "manage.py"]
 explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["tinycss2", "tinycss2.*"]  # 타입 정보가 없다
+ignore_missing_imports = true
 
 [tool.django-stubs]
 django_settings_module = "tests.settings"
