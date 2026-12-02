@@ -10,7 +10,7 @@ CSRF_COOKIE_SECURE = False
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 DESIGN_VAULT_ALLOWED_SUBS = frozenset({"owner-sub"})
-DESIGN_VAULT_LOGIN_PROVIDER = "oidc"
+DESIGN_VAULT_LOGIN_PROVIDER = "sandcorp"
 
 TEST_ISSUER = "https://idp.example.test"
 DESIGN_VAULT_OIDC_ISSUER = TEST_ISSUER
@@ -20,11 +20,19 @@ SANDCORP_KIT = {
     **SANDCORP_KIT,
     "TESTING": True,
     "AUTH": {
-        "MODES": ["session", "resource_server"],
+        # 로그인 훅·모드·보호 경로는 운영 설정 그대로 시험한다.
+        **SANDCORP_KIT["AUTH"],
         "KEY_ENCRYPTION_KEY": "test-only-key-encryption-key",
-        "PROTECTED_PATHS": ["/mcp"],
         "RESOURCES": [MCP_RESOURCE_URL],
-        "LOGIN_URL": LOGIN_URL,
+        "PROVIDERS": {
+            "sandcorp": {
+                "type": "oidc",
+                "issuer": TEST_ISSUER,
+                "client_id": "test-client",
+                "client_secret": "test-only-client-secret",
+                "scope": "openid",
+            }
+        },
         "TRUSTED_ISSUERS": [
             {
                 "iss": TEST_ISSUER,

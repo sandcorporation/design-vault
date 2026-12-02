@@ -21,9 +21,10 @@ worker 는 매시 30분에 청소를 돈다. 마지막 claim 이 만료되고 60
 
 ## 사람 접근
 
-- `DESIGN_VAULT_ALLOWED_SUBS` 에 있는 `sub` 의 계정만 들어온다. 비어 있으면 아무도 못 들어간다.
-- 계정의 `sub` 는 키트 외부 신원(`ExternalIdentity`, 제공자 `DESIGN_VAULT_LOGIN_PROVIDER`)에서 읽는다.
-- 인증 서버로 하는 브라우저 로그인은 [sandcorp-kit#165](https://github.com/sandcorporation/sandcorp-kit/issues/165) 가 반영된 키트 판이 있어야 열린다. 그 전에는 운영에서 로그인할 수 없다.
+- 로그인은 `OIDC_ISSUER` 의 OIDC(authorization code, 스코프 `openid`) 하나다. 인증 서버에 기밀 클라이언트를 만들고 콜백 주소 `https://vault.example.com/kit/auth/social/sandcorp/callback/` 를 등록한 뒤 `OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET`·`OIDC_REDIRECT_URI` 를 채운다. 경로의 `sandcorp` 는 `DESIGN_VAULT_LOGIN_PROVIDER` 값이다. 토큰 끝점 인증은 `client_secret_post`, PKCE `S256`, ID 토큰 서명은 `RS256`. 인증 서버가 사설 주소면 그 출처를 `OUTBOUND_ALLOW` 에 넣는다.
+- `DESIGN_VAULT_ALLOWED_SUBS` 에 있는 `sub` 만 들어온다. 비어 있으면 아무도 못 들어간다. 목록 밖 계정은 로그인 때 거부되고(세션·계정이 생기지 않음), 목록에서 뺀 계정의 남은 세션은 403 이다.
+- 계정은 허용된 `sub` 의 첫 로그인 때 비밀번호 없이 만들어진다.
+- `OIDC_ISSUER` 나 `DESIGN_VAULT_LOGIN_PROVIDER` 를 바꾸면 이미 연결된 계정은 들어오지 못한다.
 
 ## 디자인 봇
 
@@ -35,7 +36,24 @@ worker 는 매시 30분에 청소를 돈다. 마지막 claim 이 만료되고 60
 
 `source.value` 는 요청한 원천과 같아야 하고 `source.pages` 는 같은 도메인(GitHub 는 같은 저장소)만 받는다.
 
-클라이언트 등록(`design_bot` 역할 배정)·끄기는 [sandcorp-kit#175](https://github.com/sandcorporation/sandcorp-kit/issues/175) 가 반영된 키트 판이 있어야 한다. 그 전에는 봇이 `/mcp` 를 쓸 수 없다.
+### 등록·끄기
+
+`/mcp` 는 등록한 클라이언트의 토큰만 받는다. `<iss>` 는 `OIDC_ISSUER` 값 그대로, `<client_id>` 는 토큰의 `sub` 다. `OIDC_ISSUER`·`OIDC_JWKS_URI` 가 설정돼 있어야 등록된다.
+
+```sh
+# 디자인 봇: design:read design:write
+python manage.py kit_clients federated add <iss> <client_id> design_bot --name <표시 이름>
+# 읽기 클라이언트: design:read
+python manage.py kit_clients federated add <iss> <client_id> design_reader --name <표시 이름>
+
+# 끄기 — 다음 요청부터 401. 다시 켜기는 enable
+python manage.py kit_clients federated disable <iss> <client_id>
+# 역할만 빼기
+python manage.py kit_clients federated remove-role <iss> <client_id> <역할>
+python manage.py kit_clients federated list
+```
+
+쓸 수 있는 스코프는 토큰의 스코프(`design:read`·`design:write`)와 배정한 역할이 함께 허락한 것이다.
 
 ## 배포
 

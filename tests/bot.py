@@ -22,10 +22,17 @@ def image_bytes(width: int = 4, height: int = 4, image_format: str = "PNG") -> b
 
 
 class Bot:
-    def __init__(self, idp: FakeIssuer, client_id: str = "design-bot", scope: str = ALL_SCOPES):
+    def __init__(
+        self,
+        idp: FakeIssuer,
+        client_id: str = "design-bot",
+        scope: str = ALL_SCOPES,
+        role: str | None = "design_bot",
+    ):
         self.idp, self.client_id, self.scope = idp, client_id, scope
         self.client = Client()
-        bot_client(client_id)
+        if role is not None:
+            bot_client(client_id, role)
 
     def rpc(self, tool: str, arguments: dict[str, Any]) -> Any:
         # 시계를 옮기는 시험이 있어 토큰은 부를 때마다 받는다(봇도 깨어날 때마다 받는다).

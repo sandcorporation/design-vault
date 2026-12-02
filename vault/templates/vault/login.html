@@ -2,5 +2,9 @@
 {% block title %}로그인 · Design Vault{% endblock %}
 {% block content %}
 <h1>로그인</h1>
+{% if start %}
+<p><a class="button" href="{{ start }}">로그인</a></p>
+{% else %}
 <p>사용할 수 있는 로그인 수단이 없습니다.</p>
+{% endif %}
 {% endblock %}

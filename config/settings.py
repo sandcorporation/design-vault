@@ -1,6 +1,7 @@
 """설정. 운영 값은 모두 환경 변수로 받는다(키 목록은 `.env.example`)."""
 
 from pathlib import Path
+from typing import Any
 
 from django.utils.csp import CSP
 
@@ -95,7 +96,7 @@ EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
 # ── 사람 접근 ────────────────────────────────────────────────────────────────
 # 허용 목록: 로그인 제공자의 계정 식별자(`sub`). 비어 있으면 아무도 못 들어간다.
 DESIGN_VAULT_ALLOWED_SUBS = frozenset(env.items("DESIGN_VAULT_ALLOWED_SUBS"))
-DESIGN_VAULT_LOGIN_PROVIDER = env.text("DESIGN_VAULT_LOGIN_PROVIDER", "oidc")
+DESIGN_VAULT_LOGIN_PROVIDER = env.text("DESIGN_VAULT_LOGIN_PROVIDER", "sandcorp")
 LOGIN_URL = "/login"
 
 DESIGNER_WEBHOOK_URL = env.text("DESIGNER_WEBHOOK_URL", "")
@@ -119,6 +120,25 @@ _TRUSTED_ISSUERS = (
     else []
 )
 
+# 사람 로그인 제공자 하나. 셋 중 하나라도 비면 로그인 수단이 없다. `redirect_uri` 가 비면 요청
+# 주소로 만든다.
+_OIDC_CLIENT_ID = env.text("OIDC_CLIENT_ID")
+_OIDC_CLIENT_SECRET = env.text("OIDC_CLIENT_SECRET")
+_LOGIN_PROVIDERS = (
+    {
+        DESIGN_VAULT_LOGIN_PROVIDER: {
+            "type": "oidc",
+            "issuer": DESIGN_VAULT_OIDC_ISSUER,
+            "client_id": _OIDC_CLIENT_ID,
+            "client_secret": _OIDC_CLIENT_SECRET,
+            "redirect_uri": env.text("OIDC_REDIRECT_URI"),
+            "scope": "openid",
+        }
+    }
+    if DESIGN_VAULT_OIDC_ISSUER and _OIDC_CLIENT_ID and _OIDC_CLIENT_SECRET
+    else {}
+)
+
 _STORAGE_BACKEND = env.text("STORAGE_BACKEND", "local")
 _STORAGE_OPTIONS = (
     {
@@ -132,7 +152,7 @@ _STORAGE_OPTIONS = (
     else {"ROOT": env.text("STORAGE_LOCAL_ROOT", str(BASE_DIR / "var" / "storage"))}
 )
 
-SANDCORP_KIT: dict[str, object] = {
+SANDCORP_KIT: dict[str, Any] = {
     "TENANCY": "single",
     "EMAIL_BACKEND": "django.core.mail.backends.dummy.EmailBackend",
     "AUDIT": {"TRUSTED_PROXIES": env.items("TRUSTED_PROXIES")},
@@ -143,6 +163,9 @@ SANDCORP_KIT: dict[str, object] = {
         "TRUSTED_ISSUERS": _TRUSTED_ISSUERS,
         "RESOURCES": [MCP_RESOURCE_URL],
         "LOGIN_URL": LOGIN_URL,
+        "PROVIDERS": _LOGIN_PROVIDERS,
+        "ALLOW_SOCIAL_LOGIN": "vault.access.allow_social_login",
+        "ON_FIRST_SOCIAL_LOGIN": "vault.access.create_account",
     },
     "MCP": {
         "RESOURCE": MCP_RESOURCE_URL,
@@ -169,6 +192,7 @@ SANDCORP_KIT: dict[str, object] = {
         "ROLES": {
             # 사람 없는 클라이언트(디자인 봇)에 배정하는 역할.
             "design_bot": {"name": "디자인 봇", "scopes": ["design.read", "design.write"]},
+            "design_reader": {"name": "디자인 읽기", "scopes": ["design.read"]},
         }
     },
     "OUTBOUND": {"ALLOW": env.items("OUTBOUND_ALLOW")},

@@ -5,7 +5,6 @@ import re
 from collections.abc import Generator
 
 import pytest
-from django.conf import settings
 from django.test import Client
 from sandcorp_kit.auth.testing import FAKE_PUBLIC_IP
 from sandcorp_kit.core.clock import FixedClock
@@ -247,7 +246,7 @@ WRITES = ["/requests", "/requests/choose", "/requests/1/resend", "/requests/1/re
 @pytest.mark.parametrize("path", WRITES)
 def test_writes_need_an_allowed_account(client: Client, network: FakeNetwork, path: str) -> None:
     data = {"url": "https://public.example.test/"}
-    assert client.post(path, data)["Location"].startswith(settings.LOGIN_URL)
+    assert client.post(path, data)["Location"].startswith("/kit/auth/social/sandcorp/start/?next=")
     client.force_login(user_with_sub("other-sub"))
     assert client.post(path, data).status_code == 403
     assert not DesignRequest.objects.exists()

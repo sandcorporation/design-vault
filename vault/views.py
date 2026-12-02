@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from functools import partial
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse
@@ -8,7 +9,7 @@ from django.views.decorators.http import require_GET, require_POST
 from sandcorp_kit.auth import session
 from sandcorp_kit.core.errors import KitError
 
-from vault.access import allowed_only
+from vault.access import allowed_only, login_start_url
 from vault.catalog import latest_designs
 from vault.intake import retry, submit_skills, submit_url
 from vault.models import Design, DesignRequest
@@ -112,8 +113,11 @@ def _card(design: Design) -> dict[str, object]:
 
 @require_GET
 def login(request: HttpRequest) -> HttpResponse:
-    """로그인 수단 자리. 인증 서버 로그인은 sandcorp-kit#165 판에서 여기에 잇는다."""
-    return render(request, "vault/login.html")
+    start = login_start_url()
+    if start is not None:
+        # `next` 가 우리 주소인지는 키트 시작 길이 검사한다.
+        start = f"{start}?{urlencode({'next': request.GET.get('next') or '/'}, safe='')}"
+    return render(request, "vault/login.html", {"start": start})
 
 
 @require_POST

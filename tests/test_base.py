@@ -16,6 +16,7 @@ def test_kit_tables_are_migrated() -> None:
     for app in ("core", "audit", "auth", "jobs", "storage", "perm"):
         assert any(name.startswith(f"kit_{app}_") for name in tables), app
     assert sorted(Role.objects.get(key="design_bot").scopes) == ["design.read", "design.write"]
+    assert Role.objects.get(key="design_reader").scopes == ["design.read"]
 
 
 def test_models_match_migrations() -> None:

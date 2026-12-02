@@ -10,7 +10,7 @@ pytestmark = pytest.mark.django_db
 def test_anonymous_goes_to_login(client: Client) -> None:
     response = client.get("/")
     assert response.status_code == 302
-    assert response["Location"] == "/login?next=/"
+    assert response["Location"] == "/kit/auth/social/sandcorp/start/?next=/"
     assert client.get("/login").status_code == 200
 
 
@@ -21,7 +21,7 @@ def test_allowed_sub_gets_in(client: Client) -> None:
 
 @pytest.mark.parametrize(
     ("sub", "provider"),
-    [("other-sub", "oidc"), ("owner-sub", "another-provider")],
+    [("other-sub", "sandcorp"), ("owner-sub", "another-provider")],
 )
 def test_account_outside_allow_list_is_403(client: Client, sub: str, provider: str) -> None:
     client.force_login(user_with_sub(sub, provider=provider))

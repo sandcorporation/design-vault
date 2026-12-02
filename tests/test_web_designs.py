@@ -5,7 +5,6 @@ import re
 from typing import Any
 
 import pytest
-from django.conf import settings
 from django.test import Client
 from sandcorp_kit.storage.models import StoredFile
 from selectolax.lexbor import LexborHTMLParser
@@ -214,7 +213,7 @@ READS = [
 def test_reads_need_an_allowed_account(bot: Bot, client: Client, path: str) -> None:
     made = _submit_skill(bot)
     path = path.format(slug=made.slug, shot=made.screenshots.order_by("pk")[0].pk)
-    assert client.get(path)["Location"].startswith(settings.LOGIN_URL)
+    assert client.get(path)["Location"].startswith("/kit/auth/social/sandcorp/start/?next=")
     client.force_login(user_with_sub("other-sub"))
     assert client.get(path).status_code == 403
 
@@ -257,7 +256,7 @@ def test_hiding_a_version(bot: Bot, owner: Client) -> None:
 def test_hiding_needs_an_allowed_account_and_csrf(bot: Bot, client: Client) -> None:
     made = _submit(bot)
     path = f"/designs/{made.slug}/1/hide"
-    assert client.post(path)["Location"].startswith(settings.LOGIN_URL)
+    assert client.post(path)["Location"].startswith("/kit/auth/social/sandcorp/start/?next=")
     client.force_login(user_with_sub("other-sub"))
     assert client.post(path).status_code == 403
     strict = Client(enforce_csrf_checks=True)
