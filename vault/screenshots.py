@@ -21,6 +21,9 @@ MAX_WIDTH, MAX_HEIGHT = 4000, 20000
 # content_type → (디코더, 확장자)
 _FORMATS = {"image/png": ("PNG", "png"), "image/jpeg": ("JPEG", "jpg")}
 
+# 폭 상한 x 높이 상한. 디코더의 폭탄 검사도 같은 값에서 걸린다.
+Image.MAX_IMAGE_PIXELS = MAX_WIDTH * MAX_HEIGHT
+
 PURPOSE = purpose(
     "screenshot",
     max_size=MAX_BYTES,
@@ -80,14 +83,18 @@ def begin_screenshot(
 
 
 def complete_screenshot(principal: Principal, claim_id: str, screenshot_id: int) -> Screenshot:
-    """올라온 객체를 검사한다. 어긋나면 객체와 자리를 지우고 거부한다."""
+    """올라온 객체를 검사한다. 어긋나면 객체와 자리를 지우고 거부한다.
+
+    디코드는 요청 행 잠금 밖에서 하고, 결과를 적을 때 claim 을 다시 확인한다."""
     with fenced(claim_id) as request:
-        shot = request.screenshots.select_related("file").filter(pk=screenshot_id).first()
-        if shot is None:
-            raise NotFound("스크린샷이 없습니다.")
+        shot = _shot(request, screenshot_id)
+    if shot.status == Screenshot.Status.COMPLETE:
+        return shot
+    checked = _check_object(principal, shot)
+    with fenced(claim_id) as request:
+        shot = _shot(request, screenshot_id)
         if shot.status == Screenshot.Status.COMPLETE:
             return shot
-        checked = _check_object(principal, shot)
         if isinstance(checked, str):
             discard(request.screenshots.filter(pk=shot.pk))
         else:
@@ -97,6 +104,18 @@ def complete_screenshot(principal: Principal, claim_id: str, screenshot_id: int)
     # 삭제를 커밋한 뒤에 거부한다.
     if isinstance(checked, str):
         raise ScreenshotRejected("올린 파일이 조건에 맞지 않습니다.", fields={"file": [checked]})
+    return shot
+
+
+def served_type(content_type: str) -> str | None:
+    """내려줄 때의 Content-Type. 올릴 때 받는 표 밖이면 None."""
+    return content_type if content_type in _FORMATS else None
+
+
+def _shot(request: DesignRequest, screenshot_id: int) -> Screenshot:
+    shot = request.screenshots.select_related("file").filter(pk=screenshot_id).first()
+    if shot is None:
+        raise NotFound("스크린샷이 없습니다.")
     return shot
 
 
@@ -120,11 +139,13 @@ def _check_object(principal: Principal, shot: Screenshot) -> tuple[int, int] | s
     decoder = _FORMATS[stored.content_type][0]
     try:
         with Image.open(io.BytesIO(storage.read_bytes(stored)), formats=[decoder]) as image:
+            # open 은 머리만 읽는다 — 큰 그림은 풀기 전에 거부한다.
             width, height = image.size
-            # 머리의 크기부터 본다 — 큰 그림은 풀지 않는다.
             if width > MAX_WIDTH or height > MAX_HEIGHT:
                 return "pixels"
             image.load()
-    except OSError, ValueError, SyntaxError, Image.DecompressionBombError:
+    except Image.DecompressionBombError, Image.DecompressionBombWarning:
+        return "pixels"
+    except OSError, ValueError, SyntaxError:
         return "decode"
     return width, height

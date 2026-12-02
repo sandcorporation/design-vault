@@ -49,6 +49,12 @@
 
 - 강조색을 넓게 칠하지 않는다
 
-## 8. Agent Prompt Guide
+## 8. Responsive Behavior
 
-흰 바탕, 옅은 카드, 코발트 강조, Inter
+- 확인한 폭: 데스크톱 1440px, 모바일 390px
+
+## 9. Agent Prompt Guide
+
+아래 항목은 수집한 자료에서 뽑은 값이다.
+
+> 흰 바탕, 옅은 카드, 코발트 강조, Inter

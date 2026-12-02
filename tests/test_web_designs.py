@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from django.conf import settings
 from django.test import Client
+from sandcorp_kit.storage.models import StoredFile
 from selectolax.lexbor import LexborHTMLParser
 
 from tests.bot import Bot, image_bytes
@@ -327,3 +328,36 @@ def test_list_shows_unfinished_requests_once_per_source(bot: Bot, owner: Client)
 
 def test_empty_list(owner: Client) -> None:
     assert "저장한 디자인이 없습니다." in owner.get("/").content.decode()
+
+
+@pytest.mark.parametrize("stored", ["text/html", "image/svg+xml", ""])
+def test_screenshot_with_unlisted_type_is_not_served(bot: Bot, owner: Client, stored: str) -> None:
+    made = _submit(bot)
+    shot = made.screenshots.order_by("pk")[0]
+    StoredFile.objects.filter(pk=shot.file_id).update(content_type=stored)
+    assert owner.get(f"/screenshots/{shot.pk}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("paths", "main"),
+    [
+        (["a/tokens.json", "a/DESIGN.md", "a/SKILL.md"], "a/SKILL.md"),
+        (["a/tokens.json", "a/design.md"], "a/design.md"),
+        (["a/tokens.json", "a/theme.css"], "a/tokens.json"),
+    ],
+)
+def test_compare_shows_only_the_main_original(
+    bot: Bot, owner: Client, paths: list[str], main: str
+) -> None:
+    made = _submit_skill(bot)
+    files = [{"path": path, "content": f"<{path}>"} for path in paths]
+    Design.objects.filter(pk=made.pk).update(source={**made.source, "original_files": files})
+
+    tree = _page(owner, f"/designs/{made.slug}")
+    assert [node.text() for node in tree.css(".compare pre")] == [f"<{main}>"]
+    body = tree.body.text() if tree.body else ""
+    assert [path for path in paths if f"<{path}>" in body] == [main]
+
+    tree = _page(owner, f"/designs/{made.slug}?tab=original")
+    assert [node.text() for node in tree.css("pre[id]")] == [f["content"] for f in files]
+    assert [node.text() for node in tree.css(".compare pre")] == [f"<{main}>"]

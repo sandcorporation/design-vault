@@ -20,23 +20,38 @@ class ResendRefused(Conflict):
     code = "resend_refused"
 
 
+def can_resend(request: DesignRequest) -> bool:
+    """대기 지연이고 다시 보내기가 남았다. 처음 알림은 보내지 못했어도 한 번으로 센다."""
+    return request.delayed and max(request.webhook_attempts, 1) <= MAX_RESENDS
+
+
 def notify(request_id: int) -> bool:
-    """대기 중인 요청을 알린다. 실패해도 요청은 queued 로 남는다."""
-    _reserve(request_id)
+    """새 요청을 처음 알린다. 실패해도 요청은 queued 로 남는다."""
+    _reserve(request_id, again=False)
     return _post(request_id)
 
 
-def _reserve(request_id: int) -> None:
-    """보내기 전에 횟수를 센다(처음 한 번 + 다시 보내기 3번)."""
+def resend(request_id: int) -> bool:
+    """대기 지연 요청을 다시 알린다."""
+    _reserve(request_id, again=True)
+    return _post(request_id)
+
+
+def _reserve(request_id: int, *, again: bool) -> None:
+    """보내도 되는지 보고, 보내기 전에 횟수를 센다(처음 한 번 + 다시 보내기 3번)."""
     with transaction.atomic():
         request = DesignRequest.objects.select_for_update().filter(pk=request_id).first()
         if request is None:
             raise NotFound("요청이 없습니다.")
         if request.status != DesignRequest.Status.QUEUED:
             raise ResendRefused("대기 중인 요청만 보낼 수 있습니다.")
-        if request.webhook_attempts > MAX_RESENDS:
+        if again and not request.delayed:
+            raise ResendRefused("대기 지연 요청만 다시 보낼 수 있습니다.")
+        if again and not can_resend(request):
             raise ResendRefused("다시 보내기는 3번까지입니다.")
-        request.webhook_attempts += 1
+        if not again and request.webhook_attempts:
+            raise ResendRefused("이미 알린 요청입니다.")
+        request.webhook_attempts = max(request.webhook_attempts, 1) + 1 if again else 1
         request.webhook_sent_at = now()
         request.save(update_fields=["webhook_attempts", "webhook_sent_at"])
 

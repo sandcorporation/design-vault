@@ -39,25 +39,25 @@ def test_empty_allow_list_lets_nobody_in(client: Client) -> None:
         assert client.get("/").status_code == 403
 
 
-def test_password_login_keeps_next_on_this_host(client: Client) -> None:
+def test_no_password_login_entrance(client: Client) -> None:
     user = user_with_sub("owner-sub", username="owner")
     user.set_password("fake-password-for-test")
     user.save()
     form = {"username": "owner", "password": "fake-password-for-test"}
-    response = client.post("/login", {**form, "next": "https://evil.example.com/"})
-    assert response.status_code == 302
-    assert response["Location"] == "/"
-    assert client.get("/").status_code == 200
+    assert client.post("/login", form).status_code == 405
+    assert client.get("/login?username=owner&password=fake-password-for-test").status_code == 200
+    assert client.get("/").status_code == 302  # 로그인되지 않았다
+    page = client.get("/login").content.decode()
+    assert "<input" not in page and "<form" not in page
+
+
+def test_logout(client: Client) -> None:
+    client.force_login(user_with_sub("owner-sub"))
     assert client.post("/logout").status_code == 302
     assert client.get("/").status_code == 302
 
 
-def test_wrong_password_shows_form_again(client: Client) -> None:
-    response = client.post("/login", {"username": "nobody", "password": "wrong"})
-    assert response.status_code == 401
-    assert 'role="alert"' in response.content.decode()
-
-
-def test_login_requires_csrf_token() -> None:
+def test_logout_requires_csrf_token() -> None:
     strict = Client(enforce_csrf_checks=True)
-    assert strict.post("/login", {"username": "a", "password": "b"}).status_code == 403
+    strict.force_login(user_with_sub("owner-sub"))
+    assert strict.post("/logout").status_code == 403

@@ -18,6 +18,8 @@ from vault.inputs import check_input_url
 type DesignData = dict[str, Any]
 
 MAX_ORIGINAL_BYTES = 200 * 1024
+# 원문 파일 content 합 + example_html. 키트 `/mcp` 본문 상한(1MB)에서 나머지 칸의 몫을 남긴다.
+MAX_SENT_BYTES = 800 * 1024
 _MAX_REPORTED = 20
 _REQUIRED_SHOTS = {
     "A": ("original.desktop", "original.mobile", "example.desktop", "example.mobile"),
@@ -47,7 +49,11 @@ def validate_design(payload: object) -> DesignData:
 
     if sum(payload["tokens"]["colors"]["ratio"]) != 100:
         errors["tokens.colors.ratio"] = ["sum"]
-    for index, original in enumerate(payload["source"].get("original_files", [])):
+    originals = payload["source"].get("original_files", [])
+    texts = [original["content"] for original in originals] + [payload["example_html"]]
+    if sum(map(sent_bytes, texts)) > MAX_SENT_BYTES:
+        errors["source.original_files"] = ["total_size"]
+    for index, original in enumerate(originals):
         if len(original["content"].encode()) > MAX_ORIGINAL_BYTES:
             errors[f"source.original_files.{index}.content"] = ["size"]
     if violations := example_html_violations(payload["example_html"]):
@@ -59,6 +65,11 @@ def validate_design(payload: object) -> DesignData:
     for index, page in enumerate(payload["source"]["pages"]):
         check_input_url(page, field=f"source.pages.{index}")
     return payload
+
+
+def sent_bytes(text: str) -> int:
+    """UTF-8 JSON 으로 보낼 때 글이 차지하는 바이트(따옴표 제외, `\\n` 같은 이스케이프 포함)."""
+    return len(json.dumps(text, ensure_ascii=False).encode()) - 2
 
 
 def missing_screenshots(track: str, have: Iterable[tuple[str, str, int]]) -> list[str]:

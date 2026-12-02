@@ -40,7 +40,7 @@ class Bot:
         }
         return self.client.post(
             "/mcp",
-            data=json.dumps(body),
+            data=json.dumps(body, ensure_ascii=False).encode(),
             content_type="application/json",
             headers={
                 "Authorization": f"Bearer {token}",

@@ -56,6 +56,12 @@ class DesignRequest(TenantScoped):
                 name="vault_one_active_request_per_source",
             )
         ]
+        indexes = [  # noqa: RUF012 — Django Meta
+            # fencing 이 claim_id 로 찾는다. 빈 값은 담지 않는다.
+            models.Index(
+                fields=["claim_id"], condition=~Q(claim_id=""), name="vault_request_claim_id"
+            )
+        ]
 
     def __str__(self) -> str:
         return self.source_key

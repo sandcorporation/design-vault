@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sandcorp_kit.audit.security import refuse
+from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.errors import KitError, NotFound
 from sandcorp_kit.mcp.registry import ToolContext, tool
 
@@ -25,7 +26,9 @@ class Args(BaseModel):
 
 
 class ListRequests(Args):
-    status: Literal["queued", "running", "ready", "failed"] | None = None
+    status: Literal["queued", "running", "ready", "failed", "claimable"] | None = Field(
+        default=None, description="claimable 은 지금 집을 수 있는 것(queued + claim 만료 running)"
+    )
 
 
 class RequestId(Args):
@@ -120,7 +123,9 @@ def _design_row(design: Design) -> dict[str, object]:
 def list_requests(context: ToolContext, args: ListRequests) -> object:
     """디자인 요청 목록(오래된 것부터)."""
     found = DesignRequest.objects.order_by("created_at", "pk")
-    if args.status:
+    if args.status == "claimable":
+        found = found.filter(claims.claimable(now()))
+    elif args.status:
         found = found.filter(status=args.status)
     return {"requests": [_request_row(request) for request in found[:_MAX_LISTED]]}
 

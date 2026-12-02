@@ -66,8 +66,7 @@ def _no_outside(host: str, port: int) -> list[str]:
 def _offline() -> Generator[None]:
     import functools
 
-    from sandcorp_kit.core.outbound import transport
-    from sandcorp_kit.core.outbound.wire import Network
+    from sandcorp_kit.core.outbound import Network, transport
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(transport, "Network", functools.partial(Network, resolver=_no_outside))

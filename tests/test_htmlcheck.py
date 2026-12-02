@@ -16,7 +16,7 @@ body { background: url(data:image/png;base64,iVBORw0KGgo=) #fff; fill: url(#g); 
 <img src="data:image/svg+xml,%3Csvg/%3E" alt=""
  srcset="data:image/png;base64,AA== 1x, data:image/png;base64,BB== 2x">
 <svg viewBox="0 0 10 10"><defs><linearGradient id="g"></linearGradient></defs>
-<rect fill="url(#g)"/></svg>
+<rect fill="url(#g)"/><use href="#g"/><use xlink:href="#g"/></svg>
 <table><tr><td>표</td></tr></table><input placeholder="이메일"><button type="button">시작</button>
 </body></html>"""
 
@@ -52,6 +52,15 @@ def test_safe_page_passes() -> None:
         "<svg><animate attributeName=href values=x /></svg>",
         "<svg><set attributeName=href to=x /></svg>",
         "<math><mi></mi></math>",
+        "<svg><animateColor attributeName=fill values=red /></svg>",
+        "<svg><animateTransform attributeName=transform /></svg>",
+        "<svg><animateMotion path='M0 0' /></svg>",
+        "<svg><discard /></svg>",
+        "<svg><mpath href='#p' /></svg>",
+        "<svg><foreignObject><p>x</p></foreignObject></svg>",
+        "<svg><use href='data:image/svg+xml,%3Csvg/%3E#a'/></svg>",
+        "<svg><use xlink:href='data:image/svg+xml;base64,PHN2Zy8+#a'/></svg>",
+        "<svg><use href='https://fonts.gstatic.com/s.svg#a'/></svg>",
         "<img src='https://evil.example.com/x.png'>",
         "<img src='//evil.example.com/x.png'>",
         "<img src='/x.png'>",

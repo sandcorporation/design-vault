@@ -11,6 +11,7 @@ from vault.access import allowed_only
 from vault.catalog import find_design, hide_design, original_files
 from vault.licenses import redistributable
 from vault.models import Design, Screenshot
+from vault.screenshots import served_type
 
 _COLOR_ROLES = (("background", "바탕"), ("surface", "카드"), ("text", "글자"), ("accent", "강조"))
 _FONT_ROLES = (("display", "제목"), ("body", "본문"), ("mono", "고정폭"))
@@ -44,6 +45,7 @@ def detail(request: HttpRequest, slug: str) -> HttpResponse:
         "shot": shot,
         "thumbs": thumbs,
         "originals": originals,
+        "main_original": _main_original(originals),
         "redistributable": redistributable(design.source.get("license")),
         "colors": [
             {**colors[role], "label": label, "ratio": ratio}
@@ -88,15 +90,16 @@ def download_original(request: HttpRequest, slug: str, version: int, index: int)
 @require_GET
 @allowed_only
 def screenshot(request: HttpRequest, screenshot_id: int) -> HttpResponse:
-    """제출돼 보이는 판의 것만. Content-Type 은 올릴 때 검사한 값이다."""
+    """제출돼 보이는 판의 것만. Content-Type 은 올릴 때 받는 표에 있는 값만 낸다."""
     shot = (
         Screenshot.objects.select_related("file")
         .filter(pk=screenshot_id, status=Screenshot.Status.COMPLETE, design__hidden=False)
         .first()
     )
-    if shot is None:
+    content_type = None if shot is None else served_type(shot.file.content_type)
+    if shot is None or content_type is None:
         raise Http404
-    response = HttpResponse(storage.read_bytes(shot.file), content_type=shot.file.content_type)
+    response = HttpResponse(storage.read_bytes(shot.file), content_type=content_type)
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-cache"
     return response
@@ -127,6 +130,15 @@ def _original_shots(design: Design, view: str) -> tuple[Screenshot | None, list[
         pages.setdefault(shot.page, shot)
     first = pages.pop(0, None)
     return first, list(pages.values())
+
+
+def _main_original(files: list[dict[str, str]]) -> dict[str, str] | None:
+    """비교 칸에 보일 한 파일: SKILL.md, DESIGN.md, 없으면 첫 파일."""
+    names = [str(file["path"]).replace("\\", "/").rsplit("/", 1)[-1].lower() for file in files]
+    for wanted in ("skill.md", "design.md"):
+        if wanted in names:
+            return files[names.index(wanted)]
+    return files[0] if files else None
 
 
 def _attachment(text: str, filename: str) -> HttpResponse:

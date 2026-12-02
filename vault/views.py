@@ -4,8 +4,7 @@ from functools import partial
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
-from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_GET, require_http_methods, require_POST
+from django.views.decorators.http import require_GET, require_POST
 from sandcorp_kit.auth import session
 from sandcorp_kit.core.errors import KitError
 
@@ -14,7 +13,8 @@ from vault.catalog import latest_designs
 from vault.intake import retry, submit_skills, submit_url
 from vault.models import Design, DesignRequest
 from vault.requests import unfinished_requests
-from vault.webhook import MAX_RESENDS, notify
+from vault.webhook import can_resend
+from vault.webhook import resend as resend_hook
 
 
 @require_GET
@@ -47,7 +47,7 @@ def choose_skills(request: HttpRequest) -> HttpResponse:
 @require_POST
 @allowed_only
 def resend(request: HttpRequest, request_id: int) -> HttpResponse:
-    return _write(request, partial(notify, request_id))
+    return _write(request, partial(resend_hook, request_id))
 
 
 @require_POST
@@ -76,7 +76,7 @@ def _index(request: HttpRequest, refused: KitError | None = None, url: str = "")
     rows = [
         {
             "request": r,
-            "resend": r.delayed and r.webhook_attempts <= MAX_RESENDS,
+            "resend": can_resend(r),
             # 원천마다 가장 새 것만 보이므로, 실패면 처리 중인 것이 없다.
             "retry": r.status == "failed",
         }
@@ -110,29 +110,10 @@ def _card(design: Design) -> dict[str, object]:
     }
 
 
-@require_http_methods(["GET", "POST"])
+@require_GET
 def login(request: HttpRequest) -> HttpResponse:
-    """키트 세션 로그인. 인증·잠금은 키트 서비스가 한다."""
-    target = request.POST.get("next") or request.GET.get("next") or "/"
-    if not url_has_allowed_host_and_scheme(
-        target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
-    ):
-        target = "/"
-    error = ""
-    status = 200
-    if request.method == "POST":
-        try:
-            step = session.login_password(
-                request, request.POST.get("username", ""), request.POST.get("password", "")
-            )
-        except KitError as failed:
-            error, status = str(failed), failed.status
-        else:
-            if step == "ok":
-                return redirect(target)
-            error, status = "2단계 인증 계정은 지원하지 않습니다", 400
-    context = {"next": target, "error": error, "login_url": settings.LOGIN_URL}
-    return render(request, "vault/login.html", context, status=status)
+    """로그인 수단 자리. 인증 서버 로그인은 sandcorp-kit#165 판에서 여기에 잇는다."""
+    return render(request, "vault/login.html")
 
 
 @require_POST

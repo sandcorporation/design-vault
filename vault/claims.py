@@ -3,9 +3,10 @@
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from sandcorp_kit.core.clock import now
 from sandcorp_kit.core.errors import Conflict, NotFound
 
@@ -14,6 +15,9 @@ from vault.models import REQUEST_STATES, DesignRequest
 
 CLAIM_TTL = timedelta(minutes=15)
 CLAIM_LIMIT = timedelta(minutes=60)
+# 마지막 claim 이 만료되고 이만큼 아무도 다시 집지 않으면 버려진 것으로 본다.
+ABANDON_AFTER = timedelta(minutes=60)
+ABANDONED_ERROR = "처리 시간 초과"
 
 
 class ClaimRefused(Conflict):
@@ -24,6 +28,14 @@ class StaleClaim(Conflict):
     code = "stale_claim"
 
 
+def claimable(at: datetime) -> Q:
+    """지금 집을 수 있는 것: queued, 또는 claim 이 만료된 running. 목록과 claim 이 함께 쓴다."""
+    expired = Q(claim_expires_at__isnull=True) | Q(claim_expires_at__lte=at)
+    return Q(status=DesignRequest.Status.QUEUED) | (
+        Q(status=DesignRequest.Status.RUNNING) & expired
+    )
+
+
 def claim_request(request_id: int) -> DesignRequest:
     """queued 또는 만료된 running 을 새 claim_id 로 집는다."""
     with transaction.atomic():
@@ -31,14 +43,13 @@ def claim_request(request_id: int) -> DesignRequest:
         if request is None:
             raise NotFound("요청이 없습니다.")
         at = now()
-        if request.status == DesignRequest.Status.QUEUED:
-            edge = "claim"
-        elif request.status == DesignRequest.Status.RUNNING and _expired(request):
+        if not DesignRequest.objects.filter(claimable(at), pk=request.pk).exists():
+            raise ClaimRefused("집을 수 없는 요청입니다.")
+        edge = "claim"
+        if request.status == DesignRequest.Status.RUNNING:
             edge = "reclaim"
             # 앞 claim 이 올린 것은 이어 쓰지 않는다
             discard(request.screenshots.filter(design__isnull=True))
-        else:
-            raise ClaimRefused("집을 수 없는 요청입니다.")
         _move(
             request,
             edge,
@@ -80,8 +91,20 @@ def fail_request(claim_id: str, reason: str) -> DesignRequest:
     return request
 
 
+def close_abandoned() -> int:
+    """버려진 running 을 failed 로 닫는다. 그래야 같은 원천을 다시 요청할 수 있다."""
+    with transaction.atomic():
+        abandoned = DesignRequest.objects.select_for_update().filter(
+            status=DesignRequest.Status.RUNNING, claim_expires_at__lte=now() - ABANDON_AFTER
+        )
+        closed = list(abandoned.order_by("pk"))
+        for request in closed:
+            finish(request, "fail", error=ABANDONED_ERROR)
+    return len(closed)
+
+
 def finish(request: DesignRequest, edge: str, *, error: str = "") -> None:
-    """`fenced` 안에서 끝 상태로 옮기고 claim 을 닫는다."""
+    """요청 행을 잠근 채 끝 상태로 옮기고 claim 을 닫는다."""
     _move(request, edge, error=error, claim_id="", claim_expires_at=None, updated_at=now())
 
 

@@ -9,7 +9,7 @@ from vault.inputs import InputRefused, check_input_url
 from vault.models import DesignRequest
 from vault.requests import DuplicateRequest, create_request
 from vault.sources import source_key
-from vault.webhook import notify
+from vault.webhook import ResendRefused, notify
 
 
 class RetryRefused(Conflict):
@@ -70,7 +70,9 @@ def _repository(url: str) -> Repository:
 
 
 def _queue(sources: list[tuple[str, str]], requested_by: str) -> None:
-    """이미 처리 중인 원천은 건너뛴다(모두면 거부). 알리기에 실패하면 나머지는 알리지 않는다."""
+    """이미 처리 중인 원천은 건너뛴다(모두면 거부). 알리기에 실패하면 나머지는 알리지 않는다.
+
+    앞 알림에 깬 봇이 먼저 집은 요청은 알릴 것이 없으니 넘어간다."""
     made: list[DesignRequest] = []
     duplicate: DuplicateRequest | None = None
     for url, source_type in sources:
@@ -81,5 +83,9 @@ def _queue(sources: list[tuple[str, str]], requested_by: str) -> None:
     if duplicate is not None and not made:
         raise duplicate
     for request in made:
-        if not notify(request.pk):
+        try:
+            sent = notify(request.pk)
+        except ResendRefused, NotFound:
+            continue
+        if not sent:
             break

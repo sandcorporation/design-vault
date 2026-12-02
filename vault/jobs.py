@@ -4,6 +4,7 @@ from django.db import transaction
 from sandcorp_kit.core.clock import now
 from sandcorp_kit.jobs.registry import JobContext, periodic
 
+from vault.claims import close_abandoned
 from vault.discard import discard
 from vault.models import DesignRequest, Screenshot
 
@@ -25,6 +26,11 @@ def cleanup_files() -> int:
     return count
 
 
-@periodic("design_vault.cleanup_files", cron="30 4 * * *")
+def run_cleanup() -> dict[str, int]:
+    """버려진 요청을 먼저 닫아야 그 요청의 파일까지 지워진다."""
+    return {"abandoned": close_abandoned(), "deleted": cleanup_files()}
+
+
+@periodic("design_vault.cleanup_files", cron="30 * * * *")
 def cleanup(_: JobContext) -> object:
-    return {"deleted": cleanup_files()}
+    return run_cleanup()

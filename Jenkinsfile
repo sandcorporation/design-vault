@@ -23,6 +23,7 @@ pipeline {
                         export APP_IMAGE="$IMAGE:$TAG"
                         docker compose pull web worker
                         docker compose run --rm web python manage.py migrate --noinput
+                        docker compose run --rm web python manage.py kit_check --deploy
                         docker compose up -d --wait web worker
                     '''
                 }

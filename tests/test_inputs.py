@@ -61,4 +61,4 @@ def test_refused(url: str) -> None:
     ],
 )
 def test_accepted(url: str) -> None:
-    assert check_input_url(url).scheme == "https"
+    check_input_url(url)

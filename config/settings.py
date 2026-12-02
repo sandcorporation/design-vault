@@ -15,6 +15,7 @@ CSRF_TRUSTED_ORIGINS = env.items("DJANGO_CSRF_TRUSTED_ORIGINS")
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+SECURE_HSTS_SECONDS = int(env.text("SECURE_HSTS_SECONDS", "0"))
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -97,7 +98,6 @@ DESIGN_VAULT_ALLOWED_SUBS = frozenset(env.items("DESIGN_VAULT_ALLOWED_SUBS"))
 DESIGN_VAULT_LOGIN_PROVIDER = env.text("DESIGN_VAULT_LOGIN_PROVIDER", "oidc")
 LOGIN_URL = "/login"
 
-DESIGN_VAULT_RESOLVER = "sandcorp_kit.core.outbound.wire.system_resolver"
 DESIGNER_WEBHOOK_URL = env.text("DESIGNER_WEBHOOK_URL", "")
 
 # ── 키트 ────────────────────────────────────────────────────────────────────
@@ -172,6 +172,11 @@ SANDCORP_KIT: dict[str, object] = {
         }
     },
     "OUTBOUND": {"ALLOW": env.items("OUTBOUND_ALLOW")},
+    # 백업 작업이 상태를 적는 파일과 목적지. 비어 있으면 `kit_check --deploy` 가 실패한다.
+    "BACKUP": {
+        "STATUS_FILE": env.text("BACKUP_STATUS_FILE"),
+        "DESTINATION": env.text("BACKUP_DESTINATION"),
+    },
     "SLOTS": {"storage.backend": _STORAGE_BACKEND},
     "ADAPTERS": {
         "storage.backend": {

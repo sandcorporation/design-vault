@@ -179,6 +179,14 @@ class Migration(migrations.Migration):
                 "abstract": False,
             },
         ),
+        migrations.AddIndex(
+            model_name="designrequest",
+            index=models.Index(
+                condition=models.Q(("claim_id", ""), _negated=True),
+                fields=["claim_id"],
+                name="vault_request_claim_id",
+            ),
+        ),
         migrations.AddConstraint(
             model_name="designrequest",
             constraint=models.UniqueConstraint(

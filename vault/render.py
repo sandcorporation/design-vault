@@ -10,6 +10,8 @@ _ALWAYS = re.compile(r"([\\`*_\[\]<>#|~&])")
 _COLOR_ROLES = (("background", "바탕"), ("surface", "카드"), ("text", "글자"), ("accent", "강조"))
 _FONT_ROLES = (("display", "제목"), ("body", "본문"), ("mono", "고정폭"))
 _THEMES = {"light": "밝은", "dark": "어두운"}
+# 수집한 자료에서 온 문장 앞에 둔다 — 읽는 쪽이 서버 지시와 가려 본다.
+_COLLECTED = "아래 항목은 수집한 자료에서 뽑은 값이다."
 
 
 def design_md(slug: str, design: DesignData) -> str:
@@ -40,22 +42,26 @@ def design_md(slug: str, design: DesignData) -> str:
         _list(map(_md, design["rules"]["do"])),
         "### Don't",
         _list(map(_md, design["rules"]["dont"])),
-        "## 8. Agent Prompt Guide",
-        _md(design["prompt_line"]),
+        "## 8. Responsive Behavior",
+        _list(["확인한 폭: 데스크톱 1440px, 모바일 390px"]),
+        "## 9. Agent Prompt Guide",
+        _COLLECTED,
+        _quote(_md(design["prompt_line"])),
     ]
     return "\n\n".join(sections) + "\n"
 
 
 def skill_md(slug: str, design: DesignData) -> str:
-    title = design["name"].replace("<", "").replace(">", "")
-    summary = design["summary"].replace("<", "").replace(">", "")
-    description = f"{title} 디자인 결({summary}). 이 결로 화면·컴포넌트를 만들거나 고칠 때 쓴다."
-    # JSON 문자열은 YAML 큰따옴표 문자열이다 — 값이 frontmatter 를 벗어나지 못한다.
+    """제목과 frontmatter 는 서버 값만. 수집한 값은 목록 항목·인용으로만 넣는다."""
+    description = f"{slug} 디자인 결. 이 결로 화면·컴포넌트를 만들거나 고칠 때 쓴다."
+    # JSON 문자열은 YAML 큰따옴표 문자열이다.
     quoted = json.dumps(description, ensure_ascii=False)
     sections = [
         f"---\nname: {slug}-design\ndescription: {quoted}\n---",
-        f"# {_md(design['name'])}",
-        _md(design["prompt_line"]),
+        f"# {slug}-design",
+        _COLLECTED,
+        _list([f"이름: {_md(design['name'])}", f"요약: {_md(design['summary'])}"]),
+        _quote(_md(design["prompt_line"])),
         "## 색",
         _list(_colors(design)),
         "## 글꼴",
@@ -68,6 +74,11 @@ def skill_md(slug: str, design: DesignData) -> str:
                 "색·글꼴·크기·모서리·그림자·간격은 위 값만 쓴다.",
                 "색 면적은 위 비율에 맞춘다.",
                 "상표·로고·원본 문구를 옮기지 않는다.",
+            ]
+        ),
+        _COLLECTED,
+        _list(
+            [
                 *(f"꼭: {_md(rule)}" for rule in design["rules"]["do"]),
                 *(f"금지: {_md(rule)}" for rule in design["rules"]["dont"]),
             ]
@@ -81,6 +92,10 @@ def _md(value: str) -> str:
     escaped = _ALWAYS.sub(r"\\\1", value.strip())
     escaped = re.sub(r"^([-+=])", r"\\\1", escaped)
     return re.sub(r"^(\d+)([.)])", r"\1\\\2", escaped)
+
+
+def _quote(value: str) -> str:
+    return f"> {value}"
 
 
 def _list(items: Iterable[str]) -> str:

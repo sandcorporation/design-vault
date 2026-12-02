@@ -82,6 +82,22 @@ def test_concurrent_inputs_make_one_request() -> None:
     assert DesignRequest.objects.count() == 1
 
 
+def _store(url: str) -> Design:
+    design = valid_design()
+    design["source"] = {"type": "url", "value": url, "pages": [url]}
+    return store_design(_request(url), design)
+
+
+def test_claim_id_has_partial_index() -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT indexdef FROM pg_indexes WHERE indexname = %s", ["vault_request_claim_id"]
+        )
+        (definition,) = cursor.fetchone()
+    assert "(claim_id)" in definition
+    assert "WHERE" in definition
+
+
 def test_versions_count_up_per_source() -> None:
     first_request = _request()
     first = store_design(first_request, valid_design())
@@ -94,8 +110,8 @@ def test_versions_count_up_per_source() -> None:
 
 
 def test_slugs_of_different_sources_never_collide() -> None:
-    first = store_design(_request("https://public.example.test/a-b"), valid_design())
-    second = store_design(_request("https://public.example.test/a/b"), valid_design())
+    first = _store("https://public.example.test/a-b")
+    second = _store("https://public.example.test/a/b")
     assert first.slug == "public-example-test-a-b"
     assert second.slug != first.slug
     assert second.slug.startswith("public-example-test-a-b-")

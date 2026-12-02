@@ -11,6 +11,7 @@ from sandcorp_kit.core.clock import FixedClock
 from tests.bot import Bot, image_bytes
 from tests.designs import valid_design
 from vault.claims import ClaimRefused, claim_request
+from vault.jobs import run_cleanup
 from vault.models import Design, DesignRequest, Screenshot
 from vault.requests import create_request
 
@@ -218,3 +219,81 @@ def test_every_call_is_audited_and_refusals_are_security_events(bot: Bot) -> Non
     assert [(row.action, row.meta["reason"]) for row in refused] == [
         ("fail_request", "stale_claim")
     ]
+
+
+def _listed(bot: Bot, status: str) -> list[int]:
+    return [row["id"] for row in bot.ok("list_requests", status=status)["requests"]]
+
+
+def test_expired_running_is_claimable(bot: Bot, clock: FixedClock) -> None:
+    dead = _request("https://public.example.test/dead")
+    bot.ok("claim_request", id=dead.pk)
+    clock.advance(15 * MINUTE)
+    live = _request("https://public.example.test/live")
+    bot.ok("claim_request", id=live.pk)
+    waiting = _request("https://public.example.test/waiting")
+    failed = _request("https://public.example.test/failed")
+    bot.ok("fail_request", claim_id=bot.ok("claim_request", id=failed.pk)["claim_id"], reason="x")
+
+    assert _listed(bot, "claimable") == [dead.pk, waiting.pk]
+    assert _listed(bot, "queued") == [waiting.pk]
+    for request_id in _listed(bot, "claimable"):
+        bot.ok("claim_request", id=request_id)
+    assert _listed(bot, "claimable") == []
+
+
+def test_abandoned_running_is_failed_by_cleanup(bot: Bot, clock: FixedClock) -> None:
+    made = _request()
+    claim_id = bot.ok("claim_request", id=made.pk)["claim_id"]
+    bot.upload(claim_id)
+    clock.advance((15 + 60) * MINUTE - 1)
+    assert run_cleanup()["abandoned"] == 0
+    assert bot.ok("get_request", id=made.pk)["status"] == "running"
+
+    clock.advance(1)
+    assert run_cleanup()["abandoned"] == 1
+    got = bot.ok("get_request", id=made.pk)
+    assert (got["status"], got["error"]) == ("failed", "처리 시간 초과")
+    assert got["claim_expires_at"] is None
+    assert not Screenshot.objects.exists()
+    assert bot.refused("extend_claim", claim_id=claim_id) == "stale_claim"
+    _request()  # 같은 원천을 다시 요청할 수 있다
+
+
+# 10
+@pytest.mark.parametrize(
+    ("changes", "field"),
+    [
+        ({"value": "https://other.example.test/"}, "source.value"),
+        ({"value": "https://public.example.test/other"}, "source.value"),
+        ({"pages": ["https://other.example.test/"]}, "source.pages.0"),
+        (
+            {"pages": ["https://public.example.test/", "https://sub.public.example.test/"]},
+            "source.pages.1",
+        ),
+    ],
+)
+def test_submit_with_other_source_is_refused(
+    bot: Bot, changes: dict[str, object], field: str
+) -> None:
+    made = _request()
+    claim_id = bot.ok("claim_request", id=made.pk)["claim_id"]
+    design = bot.design(claim_id)
+    other = {**design, "source": {**design["source"], **changes}}
+    error = bot.error("submit_design", claim_id=claim_id, design=other)
+    assert error["error"] == "design_rejected"
+    assert list(error["fields"]) == [field]
+    assert not Design.objects.exists()
+
+
+def test_repository_pages_stay_in_the_repository(bot: Bot) -> None:
+    url = "https://github.com/example/skills/tree/main/clean"
+    made = create_request(url, source_type="skill")
+    claim_id = bot.ok("claim_request", id=made.pk)["claim_id"]
+    design = {**valid_design("skill"), "screenshots": bot.shots(claim_id, kinds=("example",))}
+    outside = "https://github.com/example/other/blob/main/DESIGN.md"
+    design["source"]["pages"] = [outside]
+    error = bot.error("submit_design", claim_id=claim_id, design=design)
+    assert list(error["fields"]) == ["source.pages.0"]
+    design["source"]["pages"] = ["https://github.com/Example/skills/blob/main/README.md"]
+    bot.ok("submit_design", claim_id=claim_id, design=design)

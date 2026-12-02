@@ -1,14 +1,19 @@
 """서명 PUT 업로드 검사와 청소 작업."""
 
+import struct
+import zlib
 from typing import Any
 
 import pytest
+from django.db import connection
+from PIL import Image, ImageFile
 from sandcorp_kit.audit.models import AuditEvent
 from sandcorp_kit.core.clock import FixedClock
 from sandcorp_kit.storage.fake import STORE
 from sandcorp_kit.storage.models import StoredFile
 
 from tests.bot import Bot, image_bytes
+from vault import screenshots
 from vault.jobs import cleanup_files
 from vault.models import Screenshot
 from vault.requests import create_request
@@ -140,3 +145,65 @@ def test_cleanup(bot: Bot, claim_id: str, clock: FixedClock) -> None:
 
     clock.advance(2 * 3600)  # claim 이 끝난 running 의 것도 지운다
     assert cleanup_files() == 1
+
+
+def _claiming(width: int, height: int) -> bytes:
+    """머리에 큰 크기를 적은 작은 PNG."""
+    data = bytearray(image_bytes())
+    data[16:24] = struct.pack(">II", width, height)
+    data[29:33] = struct.pack(">I", zlib.crc32(data[12:29]))
+    return bytes(data)
+
+
+@pytest.mark.parametrize("size", [(4001, 20000), (4000, 20001), (10_000, 10_000), (30_000, 30_000)])
+def test_oversize_header_is_refused_without_decoding(
+    bot: Bot, claim_id: str, size: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decoded: list[object] = []
+    monkeypatch.setattr(ImageFile.ImageFile, "load", lambda self: decoded.append(self))
+    data = _claiming(*size)
+    begun = bot.ok("upload_screenshot", **bot.begin(claim_id, data))
+    assert bot.put(begun["upload"], data) == 200
+    error = bot.error("complete_screenshot", claim_id=claim_id, id=begun["id"])
+    assert error["fields"] == {"file": ["pixels"]}
+    assert decoded == []
+
+
+def test_pixel_limit_matches_the_upload_rule() -> None:
+    assert Image.MAX_IMAGE_PIXELS == screenshots.MAX_WIDTH * screenshots.MAX_HEIGHT
+
+
+def test_decode_runs_outside_the_request_lock(
+    bot: Bot, claim_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outside = len(connection.atomic_blocks)
+    depths: list[int] = []
+    load = ImageFile.ImageFile.load
+
+    def spy(image: ImageFile.ImageFile) -> Any:
+        depths.append(len(connection.atomic_blocks))
+        return load(image)
+
+    data = image_bytes()
+    begun = bot.ok("upload_screenshot", **bot.begin(claim_id, data))
+    assert bot.put(begun["upload"], data) == 200
+    monkeypatch.setattr(ImageFile.ImageFile, "load", spy)
+    bot.ok("complete_screenshot", claim_id=claim_id, id=begun["id"])
+    assert depths and set(depths) == {outside}
+
+
+def test_claim_lost_while_decoding_leaves_pending(
+    bot: Bot, claim_id: str, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    load = ImageFile.ImageFile.load
+
+    def slow(image: ImageFile.ImageFile) -> Any:
+        clock.advance(16 * 60)
+        return load(image)
+
+    data = image_bytes()
+    begun = bot.ok("upload_screenshot", **bot.begin(claim_id, data))
+    assert bot.put(begun["upload"], data) == 200
+    monkeypatch.setattr(ImageFile.ImageFile, "load", slow)
+    assert bot.refused("complete_screenshot", claim_id=claim_id, id=begun["id"]) == "stale_claim"
+    assert Screenshot.objects.get().status == "pending"

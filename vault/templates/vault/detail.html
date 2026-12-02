@@ -24,11 +24,11 @@
     {% else %}
     <h2>원문 파일</h2>
     <div class="frame scroll {{ view }}">
-      {% for file in originals %}
-      <div class="muted">{{ file.path }}</div>
+      {% if main_original %}
+      <div class="muted">{{ main_original.path }}</div>
       <pre>
-{{ file.content }}</pre>
-      {% endfor %}
+{{ main_original.content }}</pre>
+      {% endif %}
     </div>
     {% endif %}
   </section>

@@ -21,6 +21,11 @@ def source_key(url: str) -> str:
     return "/".join([host, *segments])
 
 
+def site(key: str) -> str:
+    """원천 키에서 같은 사이트를 가르는 앞부분: 도메인, GitHub 는 저장소."""
+    return "/".join(key.split("/")[: 2 if key.startswith(_PREFIX) else 1])
+
+
 def slug_base(key: str) -> str:
     words = re.sub(r"[^a-z0-9]+", "-", key.removeprefix(_PREFIX).lower()).strip("-")
     return words[:_SLUG_LENGTH].rstrip("-") or "design"

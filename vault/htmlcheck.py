@@ -33,11 +33,15 @@ _TAGS = frozenset(
         "plaintext",
         "template",
         "math",
+        # SVG: 속성을 나중에 바꾸거나(애니메이션), 다른 문법의 내용을 끼우는 것들
         "animate",
+        "animatecolor",
         "animatemotion",
         "animatetransform",
+        "mpath",
         "set",
         "discard",
+        "foreignobject",
     }
 )
 _REFUSED_ATTRS = frozenset({"srcdoc", "xml:base"})
@@ -128,6 +132,11 @@ def _element(tag: str, attributes: dict[str, str]) -> Iterator[str]:
             yield f"url:{name}"
         if name in _CSS_ATTRS:
             yield from _css(value)
+        # `<use>` 는 가리킨 문서를 통째로 끼운다 — 문서 안 조각만 받는다.
+        if tag == "use" and name in ("href", "xlink:href"):
+            target = value.strip(_EDGE)
+            if target and not target.startswith("#"):
+                yield f"url:{name}"
 
 
 def _is_script_url(value: str) -> bool:
