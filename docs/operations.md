@@ -68,6 +68,10 @@ main → `release`(검사 ∥ 이미지) → `production` → 배포.
 
 `main` 에 병합되면 Actions `release` 가 검사를 돌리고 이미지를 ghcr 에 올린 뒤, 둘 다 통과하면 그 커밋을 `production` 브랜치로 fast-forward push 한다(`scripts/ci/promote.sh`, 브랜치가 없으면 만든다). 갈라졌으면 실패하고, `production` 이 이미 더 새 커밋이면 건너뛴다.
 
-배포 잡은 `production` push 로만 돌게 설정하고(브랜치 지정 `*/production`), 그 커밋 SHA 태그의 이미지를 받는다. 되돌리기는 `main` 에 revert PR, 급하면 `TAG` 에 이전 커밋 SHA 를 넣는다.
+배포 잡은 `production` push 로만 돌게 설정한다(브랜치 지정 `*/production`). `Jenkinsfile` 은 공용 라이브러리의 `sandcorpDeploy` 를 부른다. 라이브러리가 그 커밋 SHA 태그의 이미지를 확인한 뒤 `deploy/deploy.sh` 를 돌리고, 결과를 배포 커밋의 상태 `sandcorp/deploy` 로 남긴다. 실패하면 병합된 PR 에 로그 끝부분이 댓글로 달린다.
 
-`Jenkinsfile` 의 `production` 단계는 Jenkins 설정의 `DEPLOY_AGENT`·`DEPLOY_DIR`·`IMAGE` 를 읽는다. `DEPLOY_DIR` 에는 `web`·`worker` 서비스(이미지 `${APP_IMAGE}`)가 있는 compose 파일과 환경 파일을 둔다.
+`deploy/deploy.sh` 순서: 이미지 pull → `python manage.py migrate --noinput` → `python manage.py kit_check --deploy` → `web`·`worker` 교체. 자동 롤백은 없다.
+
+되돌리기는 `main` 에 revert PR, 급하면 `ROLLBACK_SHA` 에 이전 커밋 SHA 40자를 넣는다. 이미 배포에 성공한 커밋을 다시 올리려면 잡을 직접 실행한다.
+
+Jenkins 설정의 `DEPLOY_AGENT`(전역 또는 폴더 환경 변수)·`DEPLOY_DIR` 를 읽는다. `DEPLOY_DIR` 에는 `web`·`worker` 서비스(이미지 `${APP_IMAGE}`)가 있는 compose 파일과 환경 파일을 둔다.

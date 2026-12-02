@@ -1,7 +1,10 @@
 """배포 점검: 운영 설정은 환경 변수만으로 `kit_check --deploy` 를 지나야 한다."""
 
+import os
 import re
 import runpy
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -56,7 +59,36 @@ def test_every_setting_key_is_listed_in_env_example() -> None:
     assert set(keys.values()) == {""}  # 키 이름만 둔다
 
 
-@pytest.mark.parametrize("path", ["Jenkinsfile", "docs/operations.md"])
+@pytest.mark.parametrize("path", ["deploy/deploy.sh", "docs/operations.md"])
 def test_deploy_checks_after_migrate(path: str) -> None:
     text = (settings.BASE_DIR / path).read_text()
     assert text.index("manage.py migrate --noinput") < text.index("manage.py kit_check --deploy")
+
+
+_RUNS = [("", 0, 4), ("migrate", 1, 2), ("up", 2, 4)]
+
+
+@pytest.mark.parametrize(("failing", "code", "calls"), _RUNS)
+def test_deploy_script(tmp_path: Path, failing: str, code: int, calls: int) -> None:
+    log = tmp_path / "calls"
+    docker = tmp_path / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        'echo "$PWD|${COMPOSE_PROJECT_NAME-unset}|${COMPOSE_FILE-unset}|$*" >>"$CALLS"\n'
+        'case " $* " in *" ${FAILING:-none} "*) exit 17 ;; esac\n'
+    )
+    docker.chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "CALLS": str(log),
+        "FAILING": failing,
+        "APP_IMAGE": "registry.example.test/app:abc",
+        "DEPLOY_DIR": str(tmp_path),
+        "COMPOSE_PROJECT_NAME": "from-library",
+        "COMPOSE_FILE": "from-library.yml",
+    }
+    script = settings.BASE_DIR / "deploy" / "deploy.sh"
+    assert subprocess.run(["bash", str(script)], env=env, check=False).returncode == code
+    lines = log.read_text().splitlines()
+    assert len(lines) == calls
+    assert all(line.startswith(f"{tmp_path}|unset|unset|compose ") for line in lines)

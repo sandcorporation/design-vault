@@ -1,33 +1,26 @@
-// production 배포 틀. 이 잡은 production 브랜치 push 로만 돈다. 서버·경로·자격증명은 Jenkins 설정에서 받는다.
-//   DEPLOY_AGENT    배포를 도는 에이전트 라벨
-//   DEPLOY_DIR      compose 파일과 .env 가 있는 폴더
-//   IMAGE           배포할 이미지 저장소(태그 제외)
-pipeline {
-    agent { label "${env.DEPLOY_AGENT}" }
+@Library('sandcorp') _
 
-    options {
-        disableConcurrentBuilds()
-        timeout(time: 10, unit: 'MINUTES')
-    }
+// production 배포. 이 잡은 production 브랜치 push 로만 돈다.
+// 이미지 확인·ROLLBACK_SHA·커밋 상태 sandcorp/deploy 는 공용 라이브러리 sandcorpDeploy 가 맡고,
+// 올리는 순서는 deploy/deploy.sh 에 있다. Jenkins 설정에서 받는 값:
+//   DEPLOY_AGENT   배포를 도는 에이전트 라벨
+//   DEPLOY_DIR     compose 파일과 환경 파일이 있는 폴더
+// 라이브러리의 deployDir 인자는 쓰지 않는다 — 그 폴더에 저장소를 checkout 한다.
 
-    parameters {
-        string(name: 'TAG', defaultValue: '', description: '되돌릴 이미지 태그(커밋 SHA). 비우면 체크아웃한 production 커밋')
-    }
-
-    stages {
-        stage('production') {
-            steps {
-                dir("${env.DEPLOY_DIR}") {
-                    sh '''
-                        set -eu
-                        export APP_IMAGE="$IMAGE:${TAG:-$GIT_COMMIT}"
-                        docker compose pull web worker
-                        docker compose run --rm web python manage.py migrate --noinput
-                        docker compose run --rm web python manage.py kit_check --deploy
-                        docker compose up -d --wait web worker
-                    '''
-                }
-            }
-        }
-    }
+// 비면 라이브러리 기본 에이전트로 가므로 여기서 멈춘다.
+if (!env.DEPLOY_AGENT?.trim()) {
+  error('Jenkins 설정에 DEPLOY_AGENT 가 없다')
 }
+
+sandcorpDeploy(
+  name: 'Design Vault',
+  deployFrom: 'production',
+  deployNode: env.DEPLOY_AGENT,
+  images: [[repo: 'ghcr.io/sandcorporation/design-vault', envVar: 'APP_IMAGE']],
+  imageWaitHint: 'https://github.com/sandcorporation/design-vault/actions/workflows/release.yml',
+  // 라이브러리 필수 인자. compose 프로젝트·파일은 DEPLOY_DIR 의 것을 쓴다(deploy/deploy.sh).
+  composeProject: 'design-vault',
+  deployScript: 'deploy/deploy.sh',
+  autoRollback: false,
+  timeoutMinutes: 10,
+)
