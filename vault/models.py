@@ -1,5 +1,6 @@
 """디자인 저장소 모델."""
 
+from datetime import timedelta
 from typing import ClassVar
 
 from django.db import models
@@ -9,6 +10,8 @@ from sandcorp_kit.core.fields import FieldRule, FieldRules
 from sandcorp_kit.core.models import TenantScoped
 from sandcorp_kit.core.transitions import NOW, Edge, StateMachine
 from sandcorp_kit.storage.models import StoredFile
+
+QUEUE_DELAY = timedelta(minutes=10)
 
 
 class DesignRequest(TenantScoped):
@@ -56,6 +59,17 @@ class DesignRequest(TenantScoped):
 
     def __str__(self) -> str:
         return self.source_key
+
+    @property
+    def delayed(self) -> bool:
+        """대기 지연: queued 로 10분을 넘겼다."""
+        return self.status == self.Status.QUEUED and now() - self.created_at > QUEUE_DELAY
+
+    @property
+    def state_label(self) -> str:
+        if self.delayed:
+            return "대기 지연"
+        return {"queued": "대기", "running": "진행", "ready": "완료", "failed": "실패"}[self.status]
 
 
 _STATUS = DesignRequest.Status

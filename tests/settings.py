@@ -63,3 +63,4 @@ SANDCORP_KIT = {
     "SLOTS": {},
     "ADAPTERS": {},
 }
+DESIGNER_WEBHOOK_URL = "https://hooks.example.test/designer/test-hook"

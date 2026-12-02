@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from functools import partial
+
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
@@ -7,12 +10,79 @@ from sandcorp_kit.auth import session
 from sandcorp_kit.core.errors import KitError
 
 from vault.access import allowed_only
+from vault.intake import retry, submit_skills, submit_url
+from vault.models import DesignRequest
+from vault.webhook import MAX_RESENDS, notify
+
+_LISTED = 200
 
 
 @require_GET
 @allowed_only
 def index(request: HttpRequest) -> HttpResponse:
-    return render(request, "vault/index.html")
+    return _index(request)
+
+
+@require_POST
+@allowed_only
+def add_request(request: HttpRequest) -> HttpResponse:
+    url = request.POST.get("url", "").strip()
+    try:
+        choice = submit_url(url, requested_by=_who(request))
+    except KitError as refused:
+        return _index(request, refused, url=url)
+    if choice is None:
+        return redirect("index")
+    return render(request, "vault/choose.html", {"choice": choice})
+
+
+@require_POST
+@allowed_only
+def choose_skills(request: HttpRequest) -> HttpResponse:
+    url = request.POST.get("url", "")
+    folders = None if "all" in request.POST else request.POST.getlist("folder")
+    return _write(request, partial(submit_skills, url, folders, requested_by=_who(request)))
+
+
+@require_POST
+@allowed_only
+def resend(request: HttpRequest, request_id: int) -> HttpResponse:
+    return _write(request, partial(notify, request_id))
+
+
+@require_POST
+@allowed_only
+def retry_request(request: HttpRequest, request_id: int) -> HttpResponse:
+    return _write(request, partial(retry, request_id, requested_by=_who(request)))
+
+
+def _write(request: HttpRequest, action: Callable[[], object]) -> HttpResponse:
+    try:
+        action()
+    except KitError as refused:
+        return _index(request, refused)
+    return redirect("index")
+
+
+def _who(request: HttpRequest) -> str:
+    return str(request.user.pk)
+
+
+def _index(request: HttpRequest, refused: KitError | None = None, url: str = "") -> HttpResponse:
+    requests = list(DesignRequest.objects.order_by("-created_at", "-pk")[:_LISTED])
+    # 다시 요청은 같은 원천이 처리 중이 아닐 때만 보인다.
+    active = {r.source_key for r in requests if r.status in ("queued", "running")}
+    rows = [
+        {
+            "request": r,
+            "resend": r.delayed and r.webhook_attempts <= MAX_RESENDS,
+            "retry": r.status == "failed" and r.source_key not in active,
+        }
+        for r in requests
+    ]
+    context = {"rows": rows, "url": url, "error": "" if refused is None else str(refused)}
+    status = 200 if refused is None else refused.status
+    return render(request, "vault/index.html", context, status=status)
 
 
 @require_http_methods(["GET", "POST"])

@@ -1,4 +1,33 @@
 {% extends "vault/base.html" %}
 {% block content %}
+<form method="post" action="{% url 'add-request' %}">
+  {% csrf_token %}
+  <input type="url" name="url" value="{{ url }}" required maxlength="1500" aria-label="주소" placeholder="https://">
+  <button type="submit">보내기</button>
+</form>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if rows %}
+<ul>
+  {% for row in rows %}
+  <li>
+    <span>{{ row.request.source }}</span>
+    <span>{{ row.request.track }}</span>
+    <span>{{ row.request.state_label }}</span>
+    {% if row.request.status == "failed" %}<span>{{ row.request.error }}</span>{% endif %}
+    {% if row.resend %}
+    <form method="post" action="{% url 'resend' row.request.pk %}">
+      {% csrf_token %}<button type="submit">다시 보내기</button>
+    </form>
+    {% endif %}
+    {% if row.retry %}
+    <form method="post" action="{% url 'retry' row.request.pk %}">
+      {% csrf_token %}<button type="submit">다시 요청</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
 <p>저장한 디자인이 없습니다.</p>
+{% endif %}
 {% endblock %}

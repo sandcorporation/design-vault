@@ -1,0 +1,15 @@
+{% extends "vault/base.html" %}
+{% block content %}
+<h1>스킬</h1>
+<form method="post" action="{% url 'choose-skills' %}">
+  {% csrf_token %}
+  <input type="hidden" name="url" value="{{ choice.url }}">
+  <ul>
+    {% for folder in choice.folders %}
+    <li><label><input type="checkbox" name="folder" value="{{ folder }}"> {{ folder|default:"/" }}</label></li>
+    {% endfor %}
+  </ul>
+  <button type="submit">보내기</button>
+  <button type="submit" name="all" value="1">전부</button>
+</form>
+{% endblock %}

@@ -78,6 +78,7 @@ DESIGN_VAULT_LOGIN_PROVIDER = env.text("DESIGN_VAULT_LOGIN_PROVIDER", "oidc")
 LOGIN_URL = "/login"
 
 DESIGN_VAULT_RESOLVER = "sandcorp_kit.core.outbound.wire.system_resolver"
+DESIGNER_WEBHOOK_URL = env.text("DESIGNER_WEBHOOK_URL", "")
 
 # ── 키트 ────────────────────────────────────────────────────────────────────
 MCP_RESOURCE_URL = env.text("MCP_RESOURCE_URL", "http://localhost:8000/mcp")
