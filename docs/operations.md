@@ -41,7 +41,11 @@ worker 는 매시 30분에 청소를 돈다. 마지막 claim 이 만료되고 60
 
 ### 등록·끄기
 
-`/mcp` 는 등록한 클라이언트의 토큰만 받는다. `<iss>` 는 `OIDC_ISSUER` 값 그대로, `<client_id>` 는 토큰의 `sub` 다. `OIDC_ISSUER`·`OIDC_JWKS_URI` 가 설정돼 있어야 등록된다.
+`/mcp` 는 등록한 클라이언트의 토큰만 받는다. `<iss>` 는 `OIDC_ISSUER` 값 그대로, `<client_id>` 는 토큰의 `client_id` 클레임에서 **접두어 없는** 값이다. 토큰의 `sub` 는 `client:<client_id>` 또는 `<client_id>` 여야 한다. `OIDC_ISSUER`·`OIDC_JWKS_URI` 가 설정돼 있어야 등록된다.
+
+`client:` 를 붙여 등록한 행은 맞지 않아 401(`invalid_token`, 보안 기록 사유 `unknown_client`)이 난다. 그 행은 끄고 접두어 없이 다시 등록한다.
+
+토큰 헤더 `typ` 은 `at+jwt` 또는 `JWT`. 기계 토큰의 테넌트는 `X-Tenant` 헤더로 고르는 것이 키트 규약이지만, 이 앱은 단일 테넌트라 헤더 없이도 기본 테넌트로 처리한다.
 
 ```sh
 # 디자인 봇: design:read design:write

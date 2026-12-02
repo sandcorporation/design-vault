@@ -1,15 +1,17 @@
 """디자인 봇 등록은 키트 서비스 클라이언트 — 등록하면 `/mcp` 가 열리고 끄면 닫힌다."""
 
 from io import StringIO
+from typing import Any
 
 import pytest
 from django.core.management import call_command
 from django.test import Client
 from sandcorp_kit.auth.testing import FakeIssuer
 from sandcorp_kit.core.clock import FixedClock
+from sandcorp_kit.core.context import default_tenant
 
 from tests.bot import ALL_SCOPES, Bot
-from tests.factories import disable_bot_client, user_with_sub
+from tests.factories import bot_client, disable_bot_client, user_with_sub
 from vault.models import DesignRequest
 from vault.requests import create_request
 
@@ -105,3 +107,47 @@ def test_documented_commands(idp: FakeIssuer, clock: FixedClock) -> None:
         "disabled",
         *target,
     ]
+
+
+def _mcp(token: str, tool: str, arguments: dict[str, object], **headers: str) -> Any:
+    return Client().post(
+        "/mcp",
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments},
+        },
+        content_type="application/json",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json, text/event-stream",
+            **headers,
+        },
+        secure=True,
+    )
+
+
+def test_machine_token_with_client_prefix_sub_can_write(idp: FakeIssuer, clock: FixedClock) -> None:
+    """`sub` = `client:<client_id>` 인 기계 토큰. 등록은 접두어 없는 client_id."""
+    made = _request()
+    bot_client("design-bot")
+    token = idp.token(
+        "client:design-bot", scope=ALL_SCOPES, client_id="design-bot", typ="JWT", acct="machine"
+    )
+    response = _mcp(token, "claim_request", {"id": made}, **{"X-Tenant": default_tenant().slug})
+    assert response.status_code == 200, response.json()
+    result = response.json()["result"]
+    assert not result["isError"], result
+    assert result["structuredContent"]["claim_id"]
+    assert DesignRequest.objects.get(pk=made).status == "running"
+
+
+def test_prefix_spoof_human_token_is_401(idp: FakeIssuer, clock: FixedClock) -> None:
+    """`client:` 뒤가 `client_id` 와 다르면 사람 토큰 — 등록한 클라이언트를 빌리지 못한다."""
+    made = _request()
+    bot_client("design-bot")
+    token = idp.token("client:design-bot", scope=ALL_SCOPES, client_id="test-client", typ="JWT")
+    response = _mcp(token, "claim_request", {"id": made})
+    assert (response.status_code, response.json()["error"]) == (401, "invalid_token")
+    assert DesignRequest.objects.get(pk=made).status == "queued"
