@@ -3,12 +3,14 @@ name: pr-check
 on:
   pull_request:
     branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-check-${{ github.ref }}
+  # main(workflow_call)은 커밋마다 따로 — 끊기면 그 sha 의 승격이 없어진다.
+  group: pr-check-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -21,6 +23,7 @@ jobs:
         with:
           enable-cache: true
       - run: make lint typecheck
+      - run: bash scripts/ci/promote_test.sh
 
   test:
     runs-on: ubuntu-latest
