@@ -5,12 +5,12 @@ import io
 import json
 from typing import Any
 
-from django.core.management import call_command
 from django.test import Client
 from PIL import Image
 from sandcorp_kit.auth.testing import FakeIssuer
 
 from tests.designs import valid_design
+from tests.factories import bot_client
 
 ALL_SCOPES = "design:read design:write"
 
@@ -25,7 +25,7 @@ class Bot:
     def __init__(self, idp: FakeIssuer, client_id: str = "design-bot", scope: str = ALL_SCOPES):
         self.idp, self.client_id, self.scope = idp, client_id, scope
         self.client = Client()
-        call_command("design_vault_bot", "add", client_id, verbosity=0)
+        bot_client(client_id)
 
     def rpc(self, tool: str, arguments: dict[str, Any]) -> Any:
         # 시계를 옮기는 시험이 있어 토큰은 부를 때마다 받는다(봇도 깨어날 때마다 받는다).

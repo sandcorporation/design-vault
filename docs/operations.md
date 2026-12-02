@@ -25,10 +25,7 @@
 
 봇은 `OIDC_ISSUER` 의 client_credentials 토큰(`aud` = `MCP_RESOURCE_URL`, 스코프 `design:read design:write`)으로 `/mcp` 를 부른다.
 
-```sh
-python manage.py design_vault_bot add <client_id>
-python manage.py design_vault_bot disable <client_id>
-```
+클라이언트 등록(`design_bot` 역할 배정)·끄기는 [sandcorp-kit#175](https://github.com/sandcorporation/sandcorp-kit/issues/175) 가 반영된 키트 판이 있어야 한다. 그 전에는 봇이 `/mcp` 를 쓸 수 없다.
 
 ## 배포
 
