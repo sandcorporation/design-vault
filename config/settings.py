@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from django.utils.csp import CSP
+
 from config import env
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -30,6 +32,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "sandcorp_kit.auth.middleware.CredentialBoundary",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -48,9 +51,26 @@ TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
         "APP_DIRS": True,
-        "OPTIONS": {"context_processors": ["django.template.context_processors.request"]},
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.template.context_processors.csp",
+            ]
+        },
     }
 ]
+# 예시 HTML 의 `iframe srcdoc` 은 이 정책을 물려받는다. 앞의 네 줄이 예시가 불러올 수 있는 전부다.
+SECURE_CSP = {
+    "default-src": [CSP.NONE],
+    "style-src": [CSP.UNSAFE_INLINE, "https://fonts.googleapis.com"],
+    "img-src": ["data:", CSP.SELF],
+    "font-src": ["data:", "https://fonts.gstatic.com"],
+    "script-src": [CSP.NONCE],
+    "form-action": [CSP.SELF],
+    "base-uri": [CSP.NONE],
+    "frame-ancestors": [CSP.NONE],
+}
+
 # 부분 유일 인덱스를 쓰므로 PostgreSQL 만 지원한다.
 DATABASES = {
     "default": {

@@ -7,12 +7,28 @@ from vault.inputs import InputRefused, check_input_url
 from vault.models import DesignRequest
 from vault.sources import source_key
 
+MAX_LISTED = 200
 _ACTIVE = (DesignRequest.Status.QUEUED, DesignRequest.Status.RUNNING)
 _REPOSITORY_TYPES = (DesignRequest.SourceType.REPO, DesignRequest.SourceType.SKILL)
 
 
 class DuplicateRequest(Conflict):
     code = "duplicate_request"
+
+
+def unfinished_requests(query: str = "", track: str = "") -> list[DesignRequest]:
+    """원천마다 가장 새 요청 가운데 아직 디자인이 되지 않은 것."""
+    latest = (
+        DesignRequest.objects.order_by("source_key", "-created_at", "-pk")
+        .distinct("source_key")
+        .values("pk")
+    )
+    found = DesignRequest.objects.filter(pk__in=latest).exclude(status=DesignRequest.Status.READY)
+    if query:
+        found = found.filter(source__icontains=query.replace("\x00", ""))
+    if track:
+        found = found.filter(track=track)
+    return list(found.order_by("-created_at", "-pk")[:MAX_LISTED])
 
 
 def create_request(url: str, *, source_type: str, requested_by: str = "") -> DesignRequest:

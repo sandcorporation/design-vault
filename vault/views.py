@@ -10,11 +10,11 @@ from sandcorp_kit.auth import session
 from sandcorp_kit.core.errors import KitError
 
 from vault.access import allowed_only
+from vault.catalog import latest_designs
 from vault.intake import retry, submit_skills, submit_url
-from vault.models import DesignRequest
+from vault.models import Design, DesignRequest
+from vault.requests import unfinished_requests
 from vault.webhook import MAX_RESENDS, notify
-
-_LISTED = 200
 
 
 @require_GET
@@ -69,20 +69,45 @@ def _who(request: HttpRequest) -> str:
 
 
 def _index(request: HttpRequest, refused: KitError | None = None, url: str = "") -> HttpResponse:
-    requests = list(DesignRequest.objects.order_by("-created_at", "-pk")[:_LISTED])
-    # 다시 요청은 같은 원천이 처리 중이 아닐 때만 보인다.
-    active = {r.source_key for r in requests if r.status in ("queued", "running")}
+    query = request.GET.get("q", "").strip()[:200]
+    track = request.GET.get("track", "")
+    if track not in DesignRequest.Track.values:
+        track = ""
     rows = [
         {
             "request": r,
             "resend": r.delayed and r.webhook_attempts <= MAX_RESENDS,
-            "retry": r.status == "failed" and r.source_key not in active,
+            # 원천마다 가장 새 것만 보이므로, 실패면 처리 중인 것이 없다.
+            "retry": r.status == "failed",
         }
-        for r in requests
+        for r in unfinished_requests(query, track)
     ]
-    context = {"rows": rows, "url": url, "error": "" if refused is None else str(refused)}
+    context = {
+        "rows": rows,
+        "cards": [_card(design) for design in latest_designs(query, track)],
+        "query": query,
+        "track": track,
+        "tracks": DesignRequest.Track.values,
+        "url": url,
+        "error": "" if refused is None else str(refused),
+    }
     status = 200 if refused is None else refused.status
     return render(request, "vault/index.html", context, status=status)
+
+
+def _card(design: Design) -> dict[str, object]:
+    colors, typography = design.tokens["colors"], design.tokens["typography"]
+    # 색·비율은 규격 검사를 지난 `#rrggbb` 와 정수다.
+    roles = ("background", "surface", "text", "accent")
+    return {
+        "design": design,
+        "bar": [
+            {"hex": colors[role]["hex"], "ratio": ratio}
+            for role, ratio in zip(roles, colors["ratio"], strict=True)
+        ],
+        "fonts": dict.fromkeys(typography[role]["family"] for role in ("display", "body")),
+        "radius": " · ".join(str(px) for px in design.tokens["radius"]["values_px"]),
+    }
 
 
 @require_http_methods(["GET", "POST"])

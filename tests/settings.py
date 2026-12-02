@@ -64,3 +64,6 @@ SANDCORP_KIT = {
     "ADAPTERS": {},
 }
 DESIGNER_WEBHOOK_URL = "https://hooks.example.test/designer/test-hook"
+
+# 정적 파일은 없다. 시험의 live_server 가 문자열 값을 요구한다.
+STATIC_URL = "/static/"

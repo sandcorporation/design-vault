@@ -1,18 +1,28 @@
 {% extends "vault/base.html" %}
 {% block content %}
-<form method="post" action="{% url 'add-request' %}">
+<form class="row" method="post" action="{% url 'add-request' %}">
   {% csrf_token %}
-  <input type="url" name="url" value="{{ url }}" required maxlength="1500" aria-label="주소" placeholder="https://">
+  <input class="grow" type="url" name="url" value="{{ url }}" required maxlength="1500" aria-label="주소" placeholder="https://">
   <button type="submit">보내기</button>
 </form>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form class="row" method="get" action="{% url 'index' %}" role="search">
+  <input class="grow" type="search" name="q" value="{{ query }}" maxlength="200" aria-label="검색어" placeholder="검색">
+  <select name="track" aria-label="트랙">
+    <option value="">전체</option>
+    {% for value in tracks %}
+    <option value="{{ value }}"{% if value == track %} selected{% endif %}>{{ value }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">검색</button>
+</form>
 {% if rows %}
-<ul>
+<ul class="requests">
   {% for row in rows %}
   <li>
-    <span>{{ row.request.source }}</span>
+    <span class="grow">{{ row.request.source }}</span>
     <span>{{ row.request.track }}</span>
-    <span>{{ row.request.state_label }}</span>
+    <span class="state">{{ row.request.state_label }}</span>
     {% if row.request.status == "failed" %}<span>{{ row.request.error }}</span>{% endif %}
     {% if row.resend %}
     <form method="post" action="{% url 'resend' row.request.pk %}">
@@ -27,7 +37,21 @@
   </li>
   {% endfor %}
 </ul>
-{% else %}
-<p>저장한 디자인이 없습니다.</p>
+{% endif %}
+{% if cards %}
+<ul class="cards">
+  {% for card in cards %}
+  <li class="card">
+    <h2><a href="{% url 'design' card.design.slug %}">{{ card.design.name }}</a></h2>
+    <div>{{ card.design.summary }}</div>
+    <div class="bar">{% for color in card.bar %}<span style="width:{{ color.ratio }}%;background:{{ color.hex }}"></span>{% endfor %}</div>
+    <div class="muted">{{ card.fonts|join:" · " }}</div>
+    <div class="muted">모서리 {{ card.radius }}</div>
+    <div class="muted">트랙 {{ card.design.request.track }}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% elif not rows %}
+<p>{% if query or track %}결과가 없습니다.{% else %}저장한 디자인이 없습니다.{% endif %}</p>
 {% endif %}
 {% endblock %}

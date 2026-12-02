@@ -11,6 +11,7 @@
 
 - 시험 하나의 본문 CPU 한도 `TEST_CPU_LIMIT`(기본 1.0초, CI 1.5). 넘으면 한도를 올리지 않고 원인을 줄인다.
 - 고정 대기 금지 — 시각은 `FixedClock`, 바깥은 가짜 네트워크.
+- `tests/test_browser.py` 는 설치된 Chrome 을 쓴다(`channel="chrome"`, 브라우저를 내려받지 않는다).
 - PR 검사 작업은 `timeout-minutes: 3`. matrix·샤드·xdist 로 맞추지 않는다.
 
 ## 규칙
