@@ -63,15 +63,14 @@ def login_start_url() -> str | None:
 
 
 def allowed_only[V: Callable[..., HttpResponseBase]](view: V) -> V:
-    """미로그인은 로그인 시작 주소로, 허용 목록 밖은 403."""
+    """미로그인은 `/login` 으로(세션을 쓰지 않는다), 허용 목록 밖은 403."""
 
     @wraps(view)
     def wrapper(request: HttpRequest, *args: object, **kwargs: object) -> HttpResponseBase:
         user = request.user
         if not user.is_authenticated:
-            return redirect_to_login(
-                request.get_full_path(), login_start_url() or settings.LOGIN_URL
-            )
+            # 로그인 시작 주소로 바로 보내면 키트가 익명 방문마다 세션 행을 만든다.
+            return redirect_to_login(request.get_full_path(), settings.LOGIN_URL)
         if not is_allowed(user):
             return render(request, "vault/forbidden.html", status=403)
         return view(request, *args, **kwargs)

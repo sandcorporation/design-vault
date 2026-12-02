@@ -141,6 +141,15 @@ def test_kit_password_and_account_entrances_are_closed(client: Client, path: str
     assert client.get(f"/kit/auth/{path}").status_code == 404
 
 
+@pytest.mark.parametrize("next_url", ["https://outside.example.test/x", "//outside.example.test/x"])
+def test_external_next_is_dropped(client: Client, issuer: FakeOidcIssuer, next_url: str) -> None:
+    """키트 동작 확인 — 바깥 `next` 는 버린다. 로그인은 되고 어디로도 보내지 않는다."""
+    callback = _sign_in(client, issuer, "owner-sub", next_url)
+    assert callback.status_code == 200
+    assert not callback.has_header("Location")
+    assert _signed_in(client)
+
+
 def test_login_page_has_one_link_to_start(client: Client) -> None:
     page = client.get("/login", {"next": "/designs/a?x=1&y=2"}).content.decode()
     assert page.count("<a class=") == 1

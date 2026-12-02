@@ -1,5 +1,6 @@
 import pytest
 from django.contrib.auth.models import User
+from django.contrib.sessions.models import Session
 from django.test import Client, override_settings
 
 from tests.factories import user_with_sub
@@ -10,8 +11,17 @@ pytestmark = pytest.mark.django_db
 def test_anonymous_goes_to_login(client: Client) -> None:
     response = client.get("/")
     assert response.status_code == 302
-    assert response["Location"] == "/kit/auth/social/sandcorp/start/?next=/"
+    assert response["Location"] == "/login?next=/"
     assert client.get("/login").status_code == 200
+
+
+def test_anonymous_visit_creates_no_session(client: Client) -> None:
+    """익명 방문·크롤러가 세션 행을 쌓지 않는다. 세션은 로그인 시작 버튼을 눌러야 생긴다."""
+    for path in ("/", "/designs/some-design", "/screenshots/1"):
+        assert client.get(path, follow=True).status_code == 200
+    assert client.post("/requests", {"url": "https://public.example.test/"}).status_code == 302
+    assert Session.objects.count() == 0
+    assert not client.cookies
 
 
 def test_allowed_sub_gets_in(client: Client) -> None:

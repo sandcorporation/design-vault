@@ -24,7 +24,10 @@ worker 는 매시 30분에 청소를 돈다. 마지막 claim 이 만료되고 60
 - 로그인은 `OIDC_ISSUER` 의 OIDC(authorization code, 스코프 `openid`) 하나다. 인증 서버에 기밀 클라이언트를 만들고 콜백 주소 `https://vault.example.com/kit/auth/social/sandcorp/callback/` 를 등록한 뒤 `OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET`·`OIDC_REDIRECT_URI` 를 채운다. 경로의 `sandcorp` 는 `DESIGN_VAULT_LOGIN_PROVIDER` 값이다. 토큰 끝점 인증은 `client_secret_post`, PKCE `S256`, ID 토큰 서명은 `RS256`. 인증 서버가 사설 주소면 그 출처를 `OUTBOUND_ALLOW` 에 넣는다.
 - `DESIGN_VAULT_ALLOWED_SUBS` 에 있는 `sub` 만 들어온다. 비어 있으면 아무도 못 들어간다. 목록 밖 계정은 로그인 때 거부되고(세션·계정이 생기지 않음), 목록에서 뺀 계정의 남은 세션은 403 이다.
 - 계정은 허용된 `sub` 의 첫 로그인 때 비밀번호 없이 만들어진다.
-- `OIDC_ISSUER` 나 `DESIGN_VAULT_LOGIN_PROVIDER` 를 바꾸면 이미 연결된 계정은 들어오지 못한다.
+- 계정은 제공자 이름(`DESIGN_VAULT_LOGIN_PROVIDER`)·`sub` 로 연결되고 발급자(`OIDC_ISSUER`)를 함께 기억한다. 옛 계정의 남은 세션은 둘 중 무엇을 바꿔도 403 이다.
+  - 제공자 이름을 바꾸면 다음 로그인 때 **새 계정**이 생기고 옛 계정은 고아로 남는다(옮기거나 합치지 않는다). 콜백 주소도 새 이름으로 바뀐다.
+  - 발급자만 바꾸면 새 발급자의 `sub` 가 옛것과 같을 때는 로그인이 거부되고(`issuer_changed`), 다를 때는 새 계정이 생겨 옛 계정이 고아로 남는다.
+  - 바꾸기 전 확인: 새 발급자가 줄 `sub` 를 `DESIGN_VAULT_ALLOWED_SUBS` 에 넣었는지, 옛 계정 이름이 남은 기록(요청자·감사)을 그대로 두어도 되는지, 디자인 봇을 새 발급자로 다시 등록할지.
 
 ## 디자인 봇
 

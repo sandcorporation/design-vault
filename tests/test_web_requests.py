@@ -246,7 +246,7 @@ WRITES = ["/requests", "/requests/choose", "/requests/1/resend", "/requests/1/re
 @pytest.mark.parametrize("path", WRITES)
 def test_writes_need_an_allowed_account(client: Client, network: FakeNetwork, path: str) -> None:
     data = {"url": "https://public.example.test/"}
-    assert client.post(path, data)["Location"].startswith("/kit/auth/social/sandcorp/start/?next=")
+    assert client.post(path, data)["Location"].startswith("/login?next=")
     client.force_login(user_with_sub("other-sub"))
     assert client.post(path, data).status_code == 403
     assert not DesignRequest.objects.exists()
