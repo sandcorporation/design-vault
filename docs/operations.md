@@ -21,7 +21,7 @@ worker 는 매시 30분에 청소를 돈다. 마지막 claim 이 만료되고 60
 
 ## 사람 접근
 
-- 로그인은 `OIDC_ISSUER` 의 OIDC(authorization code, 스코프 `openid`) 하나다. 인증 서버에 기밀 클라이언트를 만들고 콜백 주소 `https://vault.example.com/kit/auth/social/sandcorp/callback/` 를 등록한 뒤 `OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET`·`OIDC_REDIRECT_URI` 를 채운다. 경로의 `sandcorp` 는 `DESIGN_VAULT_LOGIN_PROVIDER` 값이다. 토큰 끝점 인증은 `client_secret_post`, PKCE `S256`, ID 토큰 서명은 `RS256`. 인증 서버가 사설 주소면 그 출처를 `OUTBOUND_ALLOW` 에 넣는다.
+- 로그인은 `OIDC_ISSUER` 의 OIDC(authorization code, 스코프 `openid`) 하나다. 인증 서버에 기밀 클라이언트를 만들고 콜백 주소 `https://vault.example.com/kit/auth/social/sandcorp/callback/` 를 등록한 뒤 `OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET`·`OIDC_REDIRECT_URI` 를 채운다. 경로의 `sandcorp` 는 `DESIGN_VAULT_LOGIN_PROVIDER` 값이다. 토큰 끝점 인증은 `client_secret_post`, PKCE `S256`. ID 토큰 서명 방식은 `OIDC_ID_TOKEN_ALG`(`EdDSA`·`RS256`, 비우면 `EdDSA`)이고, 발급자 발견 문서의 `id_token_signing_alg_values_supported` 에서 고른다. 인증 서버가 사설 주소면 그 출처를 `OUTBOUND_ALLOW` 에 넣는다.
 - `DESIGN_VAULT_ALLOWED_SUBS` 에 있는 `sub` 만 들어온다. 비어 있으면 아무도 못 들어간다. 목록 밖 계정은 로그인 때 거부되고(세션·계정이 생기지 않음), 목록에서 뺀 계정의 남은 세션은 403 이다.
 - 계정은 허용된 `sub` 의 첫 로그인 때 비밀번호 없이 만들어진다.
 - 계정은 제공자 이름(`DESIGN_VAULT_LOGIN_PROVIDER`)·`sub` 로 연결되고 발급자(`OIDC_ISSUER`)를 함께 기억한다. 옛 계정의 남은 세션은 둘 중 무엇을 바꿔도 403 이다.

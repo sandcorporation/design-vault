@@ -133,6 +133,7 @@ _LOGIN_PROVIDERS = (
             "client_secret": _OIDC_CLIENT_SECRET,
             "redirect_uri": env.text("OIDC_REDIRECT_URI"),
             "scope": "openid",
+            "id_token_alg": env.text("OIDC_ID_TOKEN_ALG", default="EdDSA"),
         }
     }
     if DESIGN_VAULT_OIDC_ISSUER and _OIDC_CLIENT_ID and _OIDC_CLIENT_SECRET
