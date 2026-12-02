@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "design",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "source",
+    "theme",
+    "summary",
+    "tokens",
+    "layering",
+    "rules",
+    "fits",
+    "prompt_line",
+    "example_html",
+    "screenshots"
+  ],
+  "properties": {
+    "name": { "$ref": "#/$defs/line", "maxLength": 60 },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "value", "pages"],
+      "properties": {
+        "type": { "enum": ["url", "repo", "skill"] },
+        "value": { "$ref": "#/$defs/url" },
+        "pages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/url" }
+        },
+        "license": { "$ref": "#/$defs/line", "maxLength": 100 },
+        "original_files": {
+          "$comment": "content 를 모두 더하고 example_html 을 더한 값은 UTF-8 JSON 문자열로 819200 바이트까지",
+          "description": "content 합 + example_html 은 819200 바이트까지(UTF-8 JSON)",
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "content"],
+            "properties": {
+              "path": { "$ref": "#/$defs/line", "maxLength": 200 },
+              "content": { "type": "string", "maxLength": 204800 }
+            }
+          }
+        }
+      },
+      "if": { "properties": { "type": { "const": "skill" } }, "required": ["type"] },
+      "then": {
+        "required": ["original_files"],
+        "properties": { "original_files": { "minItems": 1 } }
+      }
+    },
+    "theme": { "enum": ["light", "dark"] },
+    "summary": { "$ref": "#/$defs/line", "maxLength": 60 },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["colors", "typography", "radius", "shadow", "border", "spacing"],
+      "properties": {
+        "colors": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["background", "surface", "text", "accent", "ratio"],
+          "properties": {
+            "background": { "$ref": "#/$defs/color" },
+            "surface": { "$ref": "#/$defs/color" },
+            "text": { "$ref": "#/$defs/color" },
+            "accent": { "$ref": "#/$defs/color" },
+            "ratio": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": { "type": "integer", "minimum": 0, "maximum": 100 }
+            },
+            "extra": { "type": "array", "maxItems": 6, "items": { "$ref": "#/$defs/color" } }
+          }
+        },
+        "typography": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["display", "body", "size_scale"],
+          "properties": {
+            "display": { "$ref": "#/$defs/font" },
+            "body": { "$ref": "#/$defs/font" },
+            "mono": { "$ref": "#/$defs/font" },
+            "size_scale": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "px", "line_height"],
+                "properties": {
+                  "name": { "$ref": "#/$defs/line", "maxLength": 40 },
+                  "px": { "type": "number", "exclusiveMinimum": 0, "maximum": 400 },
+                  "line_height": { "type": "number", "exclusiveMinimum": 0, "maximum": 400 }
+                }
+              }
+            }
+          }
+        },
+        "radius": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rule", "values_px"],
+          "properties": {
+            "rule": { "$ref": "#/$defs/line", "maxLength": 80 },
+            "values_px": { "$ref": "#/$defs/pixels" }
+          }
+        },
+        "shadow": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rule", "values"],
+          "properties": {
+            "rule": { "$ref": "#/$defs/line", "maxLength": 80 },
+            "values": {
+              "type": "array",
+              "maxItems": 8,
+              "items": { "$ref": "#/$defs/line", "maxLength": 200 }
+            }
+          }
+        },
+        "border": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rule", "width_px", "color_hex"],
+          "properties": {
+            "rule": { "$ref": "#/$defs/line", "maxLength": 80 },
+            "width_px": { "type": "number", "minimum": 0, "maximum": 40 },
+            "color_hex": { "$ref": "#/$defs/hex" }
+          }
+        },
+        "spacing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rule", "base_px", "scale_px"],
+          "properties": {
+            "rule": { "$ref": "#/$defs/line", "maxLength": 80 },
+            "base_px": { "type": "integer", "minimum": 1, "maximum": 64 },
+            "scale_px": { "$ref": "#/$defs/pixels", "minItems": 1 }
+          }
+        }
+      }
+    },
+    "layering": { "$ref": "#/$defs/line", "maxLength": 120 },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["do", "dont"],
+      "properties": {
+        "do": { "$ref": "#/$defs/rule_list" },
+        "dont": { "$ref": "#/$defs/rule_list" }
+      }
+    },
+    "fits": {
+      "type": "array",
+      "maxItems": 5,
+      "items": { "$ref": "#/$defs/line", "maxLength": 40 }
+    },
+    "prompt_line": { "$ref": "#/$defs/line", "maxLength": 200 },
+    "example_html": { "type": "string", "minLength": 1, "maxLength": 102400 },
+    "screenshots": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 1, "maximum": 4611686018427387903 }
+    }
+  },
+  "$defs": {
+    "line": {
+      "type": "string",
+      "pattern": "\\S",
+      "not": { "type": "string", "pattern": "[\u0000-\u001f\u007f-\u009f  ]" }
+    },
+    "url": { "$ref": "#/$defs/line", "maxLength": 1500 },
+    "hex": { "type": "string", "maxLength": 7, "pattern": "^#[0-9a-f]{6}$" },
+    "color": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hex", "name"],
+      "properties": {
+        "hex": { "$ref": "#/$defs/hex" },
+        "name": { "$ref": "#/$defs/line", "maxLength": 40 }
+      }
+    },
+    "font": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family", "fallback", "weights"],
+      "properties": {
+        "family": { "$ref": "#/$defs/line", "maxLength": 80 },
+        "fallback": { "$ref": "#/$defs/line", "maxLength": 120 },
+        "weights": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 9,
+          "uniqueItems": true,
+          "items": { "enum": [100, 200, 300, 400, 500, 600, 700, 800, 900] }
+        }
+      }
+    },
+    "pixels": {
+      "type": "array",
+      "maxItems": 16,
+      "items": { "type": "integer", "minimum": 0, "maximum": 9999 }
+    },
+    "rule_list": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "items": { "$ref": "#/$defs/line", "maxLength": 120 }
+    }
+  }
+}

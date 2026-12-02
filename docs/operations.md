@@ -1,0 +1,63 @@
+# 운영
+
+## 프로세스
+
+| 프로세스 | 명령 |
+|---|---|
+| web | 이미지 기본 명령(gunicorn, 8000) |
+| worker | `python manage.py kit_worker` |
+
+배포 때 `python manage.py migrate --noinput`, 이어서 `python manage.py kit_check --deploy` 를 돌리고 그 뒤에 프로세스를 바꾼다. 상태 확인은 `/healthz`(살아 있음)·`/readyz`(DB·워커).
+
+worker 는 매시 30분에 청소를 돈다. 마지막 claim 이 만료되고 60분 넘게 아무도 다시 집지 않은 진행 요청은 실패(「처리 시간 초과」)로 닫고, 제출하지 않은 스크린샷을 지운다.
+
+## 환경 변수
+
+키 목록은 `.env.example`. `DJANGO_DEBUG` 는 `1` 일 때만 켜진다.
+
+`BACKUP_STATUS_FILE`·`BACKUP_DESTINATION` 이 비어 있으면 `kit_check --deploy` 가 실패한다. `SECURE_HSTS_SECONDS` 는 비우면 0 이고 경고가 난다.
+
+`STORAGE_BACKEND=local` 이면 `STORAGE_LOCAL_ROOT` 를 web·worker 가 함께 쓰는 영구 볼륨에 둔다. `s3` 면 `S3_*`.
+
+## 사람 접근
+
+- 로그인은 `OIDC_ISSUER` 의 OIDC(authorization code, 스코프 `openid`) 하나다. 인증 서버에 기밀 클라이언트를 만들고 콜백 주소 `https://vault.example.com/kit/auth/social/sandcorp/callback/` 를 등록한 뒤 `OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET`·`OIDC_REDIRECT_URI` 를 채운다. 경로의 `sandcorp` 는 `DESIGN_VAULT_LOGIN_PROVIDER` 값이다. 토큰 끝점 인증은 `client_secret_post`, PKCE `S256`, ID 토큰 서명은 `RS256`. 인증 서버가 사설 주소면 그 출처를 `OUTBOUND_ALLOW` 에 넣는다.
+- `DESIGN_VAULT_ALLOWED_SUBS` 에 있는 `sub` 만 들어온다. 비어 있으면 아무도 못 들어간다. 목록 밖 계정은 로그인 때 거부되고(세션·계정이 생기지 않음), 목록에서 뺀 계정의 남은 세션은 403 이다.
+- 계정은 허용된 `sub` 의 첫 로그인 때 비밀번호 없이 만들어진다.
+- 계정은 제공자 이름(`DESIGN_VAULT_LOGIN_PROVIDER`)·`sub` 로 연결되고 발급자(`OIDC_ISSUER`)를 함께 기억한다. 옛 계정의 남은 세션은 둘 중 무엇을 바꿔도 403 이다.
+  - 제공자 이름을 바꾸면 다음 로그인 때 **새 계정**이 생기고 옛 계정은 고아로 남는다(옮기거나 합치지 않는다). 콜백 주소도 새 이름으로 바뀐다.
+  - 발급자만 바꾸면 새 발급자의 `sub` 가 옛것과 같을 때는 로그인이 거부되고(`issuer_changed`), 다를 때는 새 계정이 생겨 옛 계정이 고아로 남는다.
+  - 바꾸기 전 확인: 새 발급자가 줄 `sub` 를 `DESIGN_VAULT_ALLOWED_SUBS` 에 넣었는지, 옛 계정 이름이 남은 기록(요청자·감사)을 그대로 두어도 되는지, 디자인 봇을 새 발급자로 다시 등록할지.
+
+## 디자인 봇
+
+봇은 `OIDC_ISSUER` 의 client_credentials 토큰(`aud` = `MCP_RESOURCE_URL`, 스코프 `design:read design:write`)으로 `/mcp` 를 부른다.
+
+처리할 것은 `list_requests(status="claimable")` 로 훑는다(대기 + claim 이 만료된 진행). `queued` 만 보면 처리 중에 멈춘 요청을 다시 집지 못한다.
+
+제출 본문 상한: 원문 파일 `content` 합 + `example_html` 은 UTF-8 JSON 문자열로 819200 바이트까지(파일 하나는 200KB). 봇은 JSON 을 UTF-8 그대로 보낸다 — 한글을 `\uXXXX` 로 바꿔 보내면 `/mcp` 본문 상한 1MB 를 넘을 수 있다.
+
+`source.value` 는 요청한 원천과 같아야 하고 `source.pages` 는 같은 도메인(GitHub 는 같은 저장소)만 받는다.
+
+### 등록·끄기
+
+`/mcp` 는 등록한 클라이언트의 토큰만 받는다. `<iss>` 는 `OIDC_ISSUER` 값 그대로, `<client_id>` 는 토큰의 `sub` 다. `OIDC_ISSUER`·`OIDC_JWKS_URI` 가 설정돼 있어야 등록된다.
+
+```sh
+# 디자인 봇: design:read design:write
+python manage.py kit_clients federated add <iss> <client_id> design_bot --name <표시 이름>
+# 읽기 클라이언트: design:read
+python manage.py kit_clients federated add <iss> <client_id> design_reader --name <표시 이름>
+
+# 끄기 — 다음 요청부터 401. 다시 켜기는 enable
+python manage.py kit_clients federated disable <iss> <client_id>
+# 역할만 빼기
+python manage.py kit_clients federated remove-role <iss> <client_id> <역할>
+python manage.py kit_clients federated list
+```
+
+쓸 수 있는 스코프는 토큰의 스코프(`design:read`·`design:write`)와 배정한 역할이 함께 허락한 것이다.
+
+## 배포
+
+`main` 에 병합되면 Actions `release` 가 이미지를 ghcr 에 올린다. `Jenkinsfile` 의 `production` 단계는 Jenkins 설정의 `DEPLOY_AGENT`·`DEPLOY_DIR`·`IMAGE` 를 읽는다. `DEPLOY_DIR` 에는 `web`·`worker` 서비스(이미지 `${APP_IMAGE}`)가 있는 compose 파일과 환경 파일을 둔다.

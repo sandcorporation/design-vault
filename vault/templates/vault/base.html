@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Design Vault{% endblock %}</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; color: #16181d; background: #fafafa; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid #e5e7eb; background: #fff; }
+    header a { color: inherit; text-decoration: none; font-weight: 700; }
+    main { max-width: 1240px; margin: 0 auto; padding: 16px; }
+    h1 { font-size: 22px; margin: 8px 0; }
+    h2 { font-size: 16px; margin: 0 0 4px; }
+    form { margin: 0; }
+    input, select, button { font: inherit; padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: inherit; }
+    button { cursor: pointer; }
+    .button { display: inline-block; padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: inherit; text-decoration: none; }
+    button[data-copied]::after { content: " ✓"; }
+    a { color: #1d4ed8; }
+    ul { padding-left: 20px; }
+    pre { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+    code { overflow-wrap: anywhere; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+    .grow { flex: 1; min-width: 200px; }
+    .muted { color: #6b7280; font-size: 13px; }
+    .requests, .cards, .plain { list-style: none; padding: 0; }
+    .requests li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid #e5e7eb; overflow-wrap: anywhere; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+    .card, .box { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; }
+    .card h2 a { color: inherit; }
+    .bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; border: 1px solid #e5e7eb; margin: 8px 0; }
+    .compare { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+    .compare section { max-width: 100%; }
+    .frame { overflow: hidden; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; max-width: 100%; }
+    .frame.desktop { width: 576px; height: 360px; }
+    .frame.mobile { width: 312px; height: 675px; }
+    .frame.scroll { overflow: auto; }
+    .frame iframe { border: 0; transform-origin: 0 0; }
+    .frame.desktop iframe { width: 1440px; height: 900px; transform: scale(0.4); }
+    .frame.mobile iframe { width: 390px; height: 844px; transform: scale(0.8); }
+    .frame img { width: 100%; display: block; }
+    .frame pre { border: 0; margin: 0; }
+    .frame .muted { padding: 8px 12px 0; }
+    .thumbs { display: flex; gap: 8px; overflow-x: auto; }
+    .thumbs img { width: 120px; height: 80px; object-fit: cover; object-position: top; border: 1px solid #d1d5db; border-radius: 6px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 16px 0; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .swatches button { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; font-size: 13px; }
+    .chip { width: 112px; height: 48px; border-radius: 4px; border: 1px solid #e5e7eb; }
+    .corner { display: inline-block; width: 36px; height: 36px; margin-right: 6px; border: 2px solid #6b7280; }
+    .tabs a[aria-current], .views a[aria-current] { font-weight: 700; text-decoration: none; color: inherit; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="{% url 'index' %}">Design Vault</a>
+    {% if request.user.is_authenticated %}
+    <form method="post" action="{% url 'logout' %}">
+      {% csrf_token %}
+      <button type="submit">로그아웃</button>
+    </form>
+    {% endif %}
+  </header>
+  <main>{% block content %}{% endblock %}</main>
+  <script nonce="{{ csp_nonce }}">
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-copy], [data-copy-from]");
+      if (!button) return;
+      const from = button.dataset.copyFrom;
+      const text = from ? document.getElementById(from).textContent : button.dataset.copy;
+      navigator.clipboard.writeText(text).then(() => {
+        button.dataset.copied = "";
+        setTimeout(() => delete button.dataset.copied, 1200);
+      });
+    });
+    document.addEventListener("submit", (event) => {
+      const message = event.target.dataset.confirm;
+      if (message && !window.confirm(message)) event.preventDefault();
+    });
+  </script>
+</body>
+</html>

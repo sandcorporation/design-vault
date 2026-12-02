@@ -1,0 +1,147 @@
+{% extends "vault/base.html" %}
+{% block title %}{{ design.name }} · Design Vault{% endblock %}
+{% block content %}
+<h1>{{ design.name }}</h1>
+<div>{{ design.summary }}</div>
+<div class="row muted">
+  <span>트랙 {{ track }}</span>
+  <span>판 {{ design.version }}</span>
+  <a href="{{ design.source.value }}" target="_blank" rel="noopener noreferrer">{{ design.source.value }}</a>
+  {% if design.source.license %}<span>{{ design.source.license }}</span>{% endif %}
+</div>
+
+<nav class="row views">
+  <a href="?version={{ design.version }}&view=desktop&tab={{ tab }}"{% if view == "desktop" %} aria-current="true"{% endif %}>데스크톱</a>
+  <a href="?version={{ design.version }}&view=mobile&tab={{ tab }}"{% if view == "mobile" %} aria-current="true"{% endif %}>모바일</a>
+</nav>
+<div class="compare">
+  <section>
+    {% if track == "A" %}
+    <h2>원본</h2>
+    <div class="frame scroll {{ view }}">
+      {% if shot %}<img class="shot" src="{% url 'screenshot' shot.pk %}" alt="원본">{% endif %}
+    </div>
+    {% else %}
+    <h2>원문 파일</h2>
+    <div class="frame scroll {{ view }}">
+      {% if main_original %}
+      <div class="muted">{{ main_original.path }}</div>
+      <pre>
+{{ main_original.content }}</pre>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+  <section>
+    <h2>예시</h2>
+    <div class="frame {{ view }}">
+      <iframe sandbox="" srcdoc="{{ design.example_html }}" title="예시" class="example"></iframe>
+    </div>
+  </section>
+</div>
+{% if thumbs %}
+<div class="thumbs row">
+  {% for thumb in thumbs %}
+  <a href="{% url 'screenshot' thumb.pk %}" target="_blank"><img src="{% url 'screenshot' thumb.pk %}" alt="원본 {{ thumb.page|add:1 }}"></a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="swatches">
+  {% for color in colors %}
+  <button type="button" data-copy="{{ color.hex }}">
+    <span class="chip" style="background:{{ color.hex }}"></span>
+    <span>{{ color.label }} {{ color.ratio }}%</span>
+    <span class="muted">{{ color.hex }} {{ color.name }}</span>
+  </button>
+  {% endfor %}
+  {% for color in extra_colors %}
+  <button type="button" data-copy="{{ color.hex }}">
+    <span class="chip" style="background:{{ color.hex }}"></span>
+    <span>{{ color.name }}</span>
+    <span class="muted">{{ color.hex }}</span>
+  </button>
+  {% endfor %}
+</div>
+
+<div class="grid">
+  <section class="box">
+    <h2>글꼴</h2>
+    <ul class="plain">
+      {% for font in fonts %}
+      <li>{{ font.label }} · {{ font.family }}, {{ font.fallback }} <span class="muted">{{ font.weights|join:" " }}</span></li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="box">
+    <h2>모서리</h2>
+    <div>{% for px in design.tokens.radius.values_px %}<span class="corner" style="border-radius:{{ px }}px" title="{{ px }}px"></span>{% endfor %}</div>
+    <div class="muted">{{ design.tokens.radius.values_px|join:" · " }}</div>
+    <div>{{ design.tokens.radius.rule }}</div>
+  </section>
+  <section class="box">
+    <h2>그림자</h2>
+    <div>{{ design.tokens.shadow.rule }}</div>
+    {% for value in design.tokens.shadow.values %}<div><code>{{ value }}</code></div>{% endfor %}
+  </section>
+  <section class="box">
+    <h2>꼭</h2>
+    <ul>{% for rule in design.rules.do %}<li>{{ rule }}</li>{% endfor %}</ul>
+  </section>
+  <section class="box">
+    <h2>금지</h2>
+    <ul>{% for rule in design.rules.dont %}<li>{{ rule }}</li>{% endfor %}</ul>
+  </section>
+</div>
+
+<h2>한 줄 지시</h2>
+<div class="row">
+  <span class="grow">{{ design.prompt_line }}</span>
+  <button type="button" data-copy="{{ design.prompt_line }}">복사</button>
+</div>
+
+<h2>SKILL.md 설치</h2>
+<div class="row">
+  <code class="grow">{{ install }}</code>
+  <button type="button" data-copy="{{ install }}">복사</button>
+</div>
+
+<nav class="row tabs">
+  {% for key, label in tabs %}
+  <a href="?version={{ design.version }}&view={{ view }}&tab={{ key }}"{% if tab == key %} aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% if tab == "original" %}
+{% for file in originals %}
+<div class="row">
+  <span class="grow">{{ file.path }}</span>
+  <button type="button" data-copy-from="original-{{ forloop.counter0 }}">복사</button>
+  {% if redistributable %}<a href="{% url 'original-file' design.slug design.version forloop.counter0 %}">내려받기</a>{% endif %}
+</div>
+<pre id="original-{{ forloop.counter0 }}">
+{{ file.content }}</pre>
+{% endfor %}
+{% else %}
+<div class="row">
+  <button type="button" data-copy-from="doc">복사</button>
+  {% if tab == "skill" %}
+  <a href="{% url 'skill-md' design.slug design.version %}">내려받기</a>
+  {% else %}
+  <a href="{% url 'design-md' design.slug design.version %}">내려받기</a>
+  {% endif %}
+</div>
+<pre id="doc">
+{% if tab == "skill" %}{{ design.skill_md }}{% else %}{{ design.design_md }}{% endif %}</pre>
+{% endif %}
+
+<h2>판</h2>
+<div class="row">
+  {% for number in versions %}
+  {% if number == design.version %}<span>{{ number }}</span>{% else %}<a href="{% url 'design' design.slug %}?version={{ number }}">{{ number }}</a>{% endif %}
+  {% endfor %}
+</div>
+<form method="post" action="{% url 'hide' design.slug design.version %}" data-confirm="이 판을 숨깁니다. 되돌릴 수 없습니다.">
+  {% csrf_token %}
+  <button type="submit">이 판 숨기기</button>
+</form>
+{% endblock %}
