@@ -1,7 +1,8 @@
 """디자인 상세·원문 내려받기·스크린샷·판 숨기기."""
 
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBase
 from django.shortcuts import redirect, render
+from django.utils.cache import get_conditional_response
 from django.utils.http import content_disposition_header
 from django.views.decorators.http import require_GET, require_POST
 from sandcorp_kit.core.errors import NotFound
@@ -11,7 +12,8 @@ from vault.access import allowed_only
 from vault.catalog import find_design, hide_design, original_files
 from vault.licenses import redistributable
 from vault.models import Design, Screenshot
-from vault.screenshots import served_type
+from vault.screenshots import THUMBNAIL_TYPE, served_type
+from vault.thumbnails import thumbnail_of
 
 _COLOR_ROLES = (("background", "바탕"), ("surface", "카드"), ("text", "글자"), ("accent", "강조"))
 _FONT_ROLES = (("display", "제목"), ("body", "본문"), ("mono", "고정폭"))
@@ -91,6 +93,30 @@ def download_original(request: HttpRequest, slug: str, version: int, index: int)
 @allowed_only
 def screenshot(request: HttpRequest, screenshot_id: int) -> HttpResponse:
     """제출돼 보이는 판의 것만. Content-Type 은 올릴 때 받는 표에 있는 값만 낸다."""
+    shot, content_type = _visible_shot(screenshot_id)
+    return _image(storage.read_bytes(shot.file), content_type)
+
+
+@require_GET
+@allowed_only
+def thumbnail(request: HttpRequest, screenshot_id: int) -> HttpResponseBase:
+    """원본과 같은 노출 규칙. 매번 다시 묻되(숨기면 404), 같으면 304 로 바이트를 아낀다."""
+    shot, _ = _visible_shot(screenshot_id)
+    small = thumbnail_of(shot.file)
+    if small is None:
+        raise Http404
+    etag = f'"{small.sha256}"'
+    unchanged = get_conditional_response(request, etag=etag)
+    if unchanged is not None:
+        unchanged["Cache-Control"] = "private, no-cache"
+        return unchanged
+    response = _image(storage.read_bytes(small), THUMBNAIL_TYPE)
+    response["ETag"] = etag
+    return response
+
+
+def _visible_shot(screenshot_id: int) -> tuple[Screenshot, str]:
+    """스크린샷 노출 규칙: 제출돼 보이는 판의 것, 받는 형식만. 아니면 404."""
     shot = (
         Screenshot.objects.select_related("file")
         .filter(pk=screenshot_id, status=Screenshot.Status.COMPLETE, design__hidden=False)
@@ -99,7 +125,11 @@ def screenshot(request: HttpRequest, screenshot_id: int) -> HttpResponse:
     content_type = None if shot is None else served_type(shot.file.content_type)
     if shot is None or content_type is None:
         raise Http404
-    response = HttpResponse(storage.read_bytes(shot.file), content_type=content_type)
+    return shot, content_type
+
+
+def _image(data: bytes, content_type: str) -> HttpResponse:
+    response = HttpResponse(data, content_type=content_type)
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-cache"
     return response

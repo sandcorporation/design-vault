@@ -206,6 +206,7 @@ READS = [
     "/designs/{slug}/1/SKILL.md",
     "/designs/{slug}/1/original/0",
     "/screenshots/{shot}",
+    "/screenshots/{shot}/thumbnail",
 ]
 
 
@@ -290,7 +291,7 @@ def test_list_cards_search_and_track(bot: Bot, owner: Client) -> None:
     card = _page(owner, "/?track=B").css_first(".card")
     assert card is not None
     assert card.css_first("a") is not None
-    assert _attrs(_page(owner, "/?track=B"), ".card a", "href") == [f"/designs/{skill.slug}"]
+    assert _attrs(_page(owner, "/?track=B"), ".card h2 a", "href") == [f"/designs/{skill.slug}"]
     bars = [node.attributes["style"] for node in card.css(".bar span")]
     assert bars == [
         "width:60%;background:#ffffff",

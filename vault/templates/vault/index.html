@@ -42,6 +42,7 @@
 <ul class="cards">
   {% for card in cards %}
   <li class="card">
+    <a class="preview" href="{% url 'design' card.design.slug %}" tabindex="-1" aria-hidden="true">{% if card.preview %}<img src="{% url 'thumbnail' card.preview.pk %}" alt="" loading="lazy">{% else %}{% for color in card.bar %}<span style="width:{{ color.ratio }}%;background:{{ color.hex }}"></span>{% endfor %}{% endif %}</a>
     <h2><a href="{% url 'design' card.design.slug %}">{{ card.design.name }}</a></h2>
     <div>{{ card.design.summary }}</div>
     <div class="bar">{% for color in card.bar %}<span style="width:{{ color.ratio }}%;background:{{ color.hex }}"></span>{% endfor %}</div>
