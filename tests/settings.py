@@ -31,6 +31,7 @@ SANDCORP_KIT = {
                 "client_id": "test-client",
                 "client_secret": "test-only-client-secret",
                 "scope": "openid",
+                "id_token_alg": "EdDSA",
             }
         },
         "TRUSTED_ISSUERS": [

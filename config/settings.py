@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from django.utils.csp import CSP
 
@@ -155,6 +156,10 @@ _STORAGE_OPTIONS = (
     else {"ROOT": env.text("STORAGE_LOCAL_ROOT", str(BASE_DIR / "var" / "storage"))}
 )
 
+# local 저장소 서명 주소의 origin. 키트는 https 만 받으므로 http(로컬)면 상대 주소로 둔다.
+_RESOURCE = urlsplit(MCP_RESOURCE_URL)
+_PUBLIC_BASE_URL = f"https://{_RESOURCE.netloc}" if _RESOURCE.scheme == "https" else ""
+
 SANDCORP_KIT: dict[str, Any] = {
     "TENANCY": "single",
     "EMAIL_BACKEND": "django.core.mail.backends.dummy.EmailBackend",
@@ -202,6 +207,7 @@ SANDCORP_KIT: dict[str, Any] = {
         }
     },
     "OUTBOUND": {"ALLOW": env.items("OUTBOUND_ALLOW")},
+    "STORAGE": {"PUBLIC_BASE_URL": _PUBLIC_BASE_URL},
     # 백업 작업이 상태를 적는 파일과 목적지. 비어 있으면 `kit_check --deploy` 가 실패한다.
     "BACKUP": {
         "STATUS_FILE": env.text("BACKUP_STATUS_FILE"),

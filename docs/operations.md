@@ -19,6 +19,8 @@ worker 는 매시 30분에 청소를 돈다. 마지막 claim 이 만료되고 60
 
 `STORAGE_BACKEND=local` 이면 `STORAGE_LOCAL_ROOT` 를 web·worker 가 함께 쓰는 영구 볼륨에 둔다. `s3` 면 `S3_*`.
 
+`local` 저장소의 서명 업로드 주소(`upload_screenshot` 의 PUT 주소)는 `MCP_RESOURCE_URL` 이 https 면 그 origin 의 절대 주소이고, 아니면 상대 주소다.
+
 ## 사람 접근
 
 - 로그인은 `OIDC_ISSUER` 의 OIDC(authorization code, 스코프 `openid`) 하나다. 인증 서버에 기밀 클라이언트를 만들고 콜백 주소 `https://vault.example.com/kit/auth/social/sandcorp/callback/` 를 등록한 뒤 `OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET`·`OIDC_REDIRECT_URI` 를 채운다. 경로의 `sandcorp` 는 `DESIGN_VAULT_LOGIN_PROVIDER` 값이다. 토큰 끝점 인증은 `client_secret_post`, PKCE `S256`. ID 토큰 서명 방식은 `OIDC_ID_TOKEN_ALG`(`EdDSA`·`RS256`, 비우면 `EdDSA`)이고, 발급자 발견 문서의 `id_token_signing_alg_values_supported` 에서 고른다. 인증 서버가 사설 주소면 그 출처를 `OUTBOUND_ALLOW` 에 넣는다.
