@@ -1,11 +1,15 @@
 """서명 PUT 업로드 검사와 청소 작업."""
 
+import runpy
 import struct
 import zlib
 from typing import Any
 
 import pytest
+from django.conf import settings
+from django.core.checks import run_checks
 from django.db import connection
+from django.test import override_settings
 from PIL import Image, ImageFile
 from sandcorp_kit.audit.models import AuditEvent
 from sandcorp_kit.core.clock import FixedClock
@@ -42,6 +46,45 @@ def test_upload_and_complete(bot: Bot, claim_id: str) -> None:
     done = bot.ok("complete_screenshot", claim_id=claim_id, id=begun["id"])
     assert done == {"id": begun["id"], "status": "complete", "width": 30, "height": 40}
     assert bot.ok("complete_screenshot", claim_id=claim_id, id=begun["id"]) == done
+
+
+def _production_storage(monkeypatch: pytest.MonkeyPatch, resource_url: str) -> dict[str, str]:
+    """운영 설정이 `MCP_RESOURCE_URL` 에서 만든 `SANDCORP_KIT["STORAGE"]`."""
+    monkeypatch.setenv("MCP_RESOURCE_URL", resource_url)
+    kit = runpy.run_path(str(settings.BASE_DIR / "config" / "settings.py"))["SANDCORP_KIT"]
+    storage_settings: dict[str, str] = kit["STORAGE"]
+    return storage_settings
+
+
+def test_upload_screenshot_returns_absolute_put_url(
+    bot: Bot, claim_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configured = _production_storage(monkeypatch, "https://example.test/mcp")
+    data = image_bytes()
+    with override_settings(SANDCORP_KIT={**settings.SANDCORP_KIT, "STORAGE": configured}):
+        begun = bot.ok("upload_screenshot", **bot.begin(claim_id, data))
+        assert begun["upload"]["url"].startswith("https://example.test/kit/storage/o/")
+        assert bot.put(begun["upload"], data) == 200
+        done = bot.ok("complete_screenshot", claim_id=claim_id, id=begun["id"])
+    assert done["status"] == "complete"
+
+
+@pytest.mark.parametrize(
+    ("resource_url", "base"),
+    [
+        ("", ""),
+        ("http://localhost:8000/mcp", ""),
+        ("https://example.test/mcp", "https://example.test"),
+        ("https://example.test:8443/a/mcp?q=1", "https://example.test:8443"),
+    ],
+)
+def test_public_base_url_is_the_https_resource_origin(
+    monkeypatch: pytest.MonkeyPatch, resource_url: str, base: str
+) -> None:
+    configured = _production_storage(monkeypatch, resource_url)
+    assert configured == {"PUBLIC_BASE_URL": base}
+    with override_settings(SANDCORP_KIT={**settings.SANDCORP_KIT, "STORAGE": configured}):
+        assert [m.id for m in run_checks() if str(m.id).startswith("kit_storage.")] == []
 
 
 @pytest.mark.parametrize(

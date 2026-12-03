@@ -27,7 +27,9 @@ OTHER_ISSUER = "https://other-idp.example.test"
 
 def _fake(issuer: str) -> FakeOidcIssuer:
     config = settings.SANDCORP_KIT["AUTH"]["PROVIDERS"]["sandcorp"]
-    return FakeOidcIssuer(issuer, config["client_id"], config["client_secret"])
+    return FakeOidcIssuer(
+        issuer, config["client_id"], config["client_secret"], id_token_alg="EdDSA"
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -70,6 +72,13 @@ def test_allowed_sub_signs_in_and_reaches_the_page(client: Client, issuer: FakeO
     again = Client()
     assert _sign_in(again, issuer, "owner-sub").status_code == 302
     assert User.objects.count() == 1
+
+
+def test_eddsa_id_token_logs_in(client: Client, issuer: FakeOidcIssuer) -> None:
+    assert issuer.id_token_alg == "EdDSA"
+    assert _sign_in(client, issuer, "owner-sub").status_code == 302
+    assert _signed_in(client)
+    assert client.get("/").status_code == 200
 
 
 def test_authorize_request_asks_for_openid_only(client: Client, issuer: FakeOidcIssuer) -> None:
@@ -123,7 +132,6 @@ def test_rs256_setting_refuses_eddsa_token(client: Client, issuer: FakeOidcIssue
     auth = settings.SANDCORP_KIT["AUTH"]
     provider = {**auth["PROVIDERS"]["sandcorp"], "id_token_alg": "RS256"}
     kit = {**settings.SANDCORP_KIT, "AUTH": {**auth, "PROVIDERS": {"sandcorp": provider}}}
-    issuer.tamper["id_token_alg"] = "EdDSA"
     with override_settings(SANDCORP_KIT=kit):
         refused = _sign_in(client, issuer, "owner-sub")
     assert (refused.status_code, refused.json()["reason"]) == (400, "token")
