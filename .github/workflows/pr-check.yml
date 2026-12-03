@@ -14,7 +14,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 문서만 바뀐 PR 인가. PR 이 아니면(release 의 workflow_call 은 event_name 이 push) 늘 false — 전체.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      docs_only: ${{ steps.changed.outputs.docs_only || 'false' }}
+    steps:
+      - uses: actions/checkout@v5
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0 # base…head 를 보려면 이력이 있어야 한다
+      - id: changed
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bash scripts/ci/changed.sh "$BASE" "$HEAD" >>"$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
   lint:
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -24,8 +46,11 @@ jobs:
           enable-cache: true
       - run: make lint typecheck
       - run: bash scripts/ci/promote_test.sh
+      - run: bash scripts/ci/changed_test.sh
 
   test:
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     services:
@@ -48,3 +73,20 @@ jobs:
         with:
           enable-cache: true
       - run: make test
+
+  # 필수 검사로 걸 이름. 문서만이면 앞 잡을 건너뛰어도 초록, 아니면 모두 success 여야 초록.
+  pr-check:
+    needs: [plan, lint, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          DOCS_ONLY: ${{ needs.plan.outputs.docs_only }}
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "plan=$PLAN docs_only=$DOCS_ONLY lint=$LINT test=$TEST"
+          [ "$PLAN" = success ] || exit 1
+          [ "$DOCS_ONLY" = true ] || { [ "$LINT" = success ] && [ "$TEST" = success ]; }
