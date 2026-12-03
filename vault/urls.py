@@ -26,6 +26,11 @@ urlpatterns = [
     ),
     path("designs/<slug:slug>/<int:version>/hide", design_views.hide, name="hide"),
     path("screenshots/<int:screenshot_id>", design_views.screenshot, name="screenshot"),
+    path(
+        "screenshots/<int:screenshot_id>/thumbnail",
+        design_views.thumbnail,
+        name="thumbnail",
+    ),
     path("login", views.login, name="login"),
     path("logout", views.logout, name="logout"),
 ]

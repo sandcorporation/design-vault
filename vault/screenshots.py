@@ -1,6 +1,8 @@
 """스크린샷 올리기. 업로드 검사(장수·형식·크기·바이트·픽셀)는 이 모듈의 서비스 함수에만 있다."""
 
 import io
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from PIL import Image
 from sandcorp_kit.core.errors import NotFound, Rejected
@@ -28,6 +30,16 @@ PURPOSE = purpose(
     "screenshot",
     max_size=MAX_BYTES,
     content_types=tuple(_FORMATS),
+    write_scope="design.write",
+    read_scope="design.read",
+)
+# 목록용 작은 판. 등록은 앱 준비 때 한 번 import 되는 이 모듈에 둔다.
+# JPEG: 좁고 긴 원본도 담는다(WebP 는 한 변 16383 까지).
+THUMBNAIL_TYPE = "image/jpeg"
+THUMBNAIL_PURPOSE = purpose(
+    "thumbnail",
+    max_size=MAX_BYTES,
+    content_types=(THUMBNAIL_TYPE,),
     write_scope="design.write",
     read_scope="design.read",
 )
@@ -130,21 +142,32 @@ def attach_screenshots(request: DesignRequest, design: Design, ids: list[int]) -
     chosen.update(design=design)
 
 
+class TooLarge(ValueError):
+    pass
+
+
+@contextmanager
+def open_bounded(data: bytes, content_type: str) -> Iterator[Image.Image]:
+    """받는 형식의 디코더로만, 픽셀 상한 안의 그림만 푼다."""
+    with Image.open(io.BytesIO(data), formats=[_FORMATS[content_type][0]]) as image:
+        # open 은 머리만 읽는다 — 큰 그림은 풀기 전에 거부한다.
+        width, height = image.size
+        if width > MAX_WIDTH or height > MAX_HEIGHT:
+            raise TooLarge
+        image.load()
+        yield image
+
+
 def _check_object(principal: Principal, shot: Screenshot) -> tuple[int, int] | str:
     """키트의 크기·sha256·매직 바이트 검사 뒤 디코드·픽셀을 본다. 거부 까닭 또는 (폭, 높이)."""
     try:
         stored = storage.complete(principal, shot.file_id)
     except UploadMismatch as mismatch:
         return str(mismatch.extra.get("reason", "mismatch"))
-    decoder = _FORMATS[stored.content_type][0]
     try:
-        with Image.open(io.BytesIO(storage.read_bytes(stored)), formats=[decoder]) as image:
-            # open 은 머리만 읽는다 — 큰 그림은 풀기 전에 거부한다.
+        with open_bounded(storage.read_bytes(stored), stored.content_type) as image:
             width, height = image.size
-            if width > MAX_WIDTH or height > MAX_HEIGHT:
-                return "pixels"
-            image.load()
-    except Image.DecompressionBombError, Image.DecompressionBombWarning:
+    except TooLarge, Image.DecompressionBombError, Image.DecompressionBombWarning:
         return "pixels"
     except OSError, ValueError, SyntaxError:
         return "decode"

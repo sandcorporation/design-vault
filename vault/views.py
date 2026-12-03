@@ -3,6 +3,7 @@ from functools import partial
 from urllib.parse import urlencode
 
 from django.conf import settings
+from django.db.models import Prefetch, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET, require_POST
@@ -12,7 +13,7 @@ from sandcorp_kit.core.errors import KitError
 from vault.access import allowed_only, login_start_url
 from vault.catalog import latest_designs
 from vault.intake import retry, submit_skills, submit_url
-from vault.models import Design, DesignRequest
+from vault.models import Design, DesignRequest, Screenshot
 from vault.requests import unfinished_requests
 from vault.webhook import can_resend
 from vault.webhook import resend as resend_hook
@@ -83,9 +84,14 @@ def _index(request: HttpRequest, refused: KitError | None = None, url: str = "")
         }
         for r in unfinished_requests(query, track)
     ]
+    designs = latest_designs(query, track)
+    examples = Screenshot.objects.filter(
+        kind=Screenshot.Kind.EXAMPLE, status=Screenshot.Status.COMPLETE
+    ).order_by("page", "pk")
+    prefetch_related_objects(designs, Prefetch("screenshots", examples, to_attr="examples"))
     context = {
         "rows": rows,
-        "cards": [_card(design) for design in latest_designs(query, track)],
+        "cards": [_card(design) for design in designs],
         "query": query,
         "track": track,
         "tracks": DesignRequest.Track.values,
@@ -102,6 +108,7 @@ def _card(design: Design) -> dict[str, object]:
     roles = ("background", "surface", "text", "accent")
     return {
         "design": design,
+        "preview": _preview(design.examples),  # type: ignore[attr-defined]  # prefetch to_attr
         "bar": [
             {"hex": colors[role]["hex"], "ratio": ratio}
             for role, ratio in zip(roles, colors["ratio"], strict=True)
@@ -109,6 +116,15 @@ def _card(design: Design) -> dict[str, object]:
         "fonts": dict.fromkeys(typography[role]["family"] for role in ("display", "body")),
         "radius": " · ".join(str(px) for px in design.tokens["radius"]["values_px"]),
     }
+
+
+def _preview(examples: list[Screenshot]) -> Screenshot | None:
+    """desktop 예시, 없으면 mobile 예시."""
+    for viewport in (Screenshot.Viewport.DESKTOP, Screenshot.Viewport.MOBILE):
+        for shot in examples:
+            if shot.viewport == viewport:
+                return shot
+    return None
 
 
 @require_GET
