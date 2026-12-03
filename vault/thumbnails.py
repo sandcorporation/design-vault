@@ -13,6 +13,7 @@ from sandcorp_kit.storage.models import StoredFile
 from vault.screenshots import THUMBNAIL_PURPOSE, THUMBNAIL_TYPE, open_bounded
 
 WIDTH = 480
+_STRIP = 64  # 한 번에 줄이는 결과 행 수
 
 
 def thumbnail_of(original: StoredFile) -> StoredFile | None:
@@ -43,14 +44,28 @@ def _shrink(original: StoredFile) -> bytes | None:
     buffer = io.BytesIO()
     try:
         with open_bounded(storage.read_bytes(original), original.content_type) as image:
+            layer = _reduced(image)
+            layer.thumbnail((WIDTH, layer.height))
             # 투명한 곳은 흰 바탕이 된다.
-            layer = image.convert("RGBA")
             flat = Image.new("RGB", layer.size, "white")
             flat.paste(layer, mask=layer)
-            flat.thumbnail((WIDTH, flat.height))
             flat.save(buffer, "JPEG", quality=80)
     except Image.DecompressionBombError, Image.DecompressionBombWarning, OSError, ValueError:
         return None
     except SyntaxError:  # Pillow 가 깨진 PNG 에 던진다
         return None
     return buffer.getvalue()
+
+
+def _reduced(image: Image.Image) -> Image.Image:
+    """폭이 WIDTH 이상으로 남는 정수 배만큼 줄인 RGBA.
+
+    원본 크기 복사를 만들지 않도록 띠로 잘라 바꾸고 줄인다(4000x20000 이면 복사 한 벌이 300MB)."""
+    factor = max(1, image.width // WIDTH)
+    # `-(-a // b)` 는 올림 나눗셈 — `reduce` 의 결과 크기와 같다.
+    small = Image.new("RGBA", (-(-image.width // factor), -(-image.height // factor)))
+    step = factor * _STRIP
+    for top in range(0, image.height, step):
+        strip = image.crop((0, top, image.width, min(top + step, image.height)))
+        small.paste(strip.convert("RGBA").reduce(factor), (0, top // factor))
+    return small

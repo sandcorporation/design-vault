@@ -1,11 +1,16 @@
 """목록 카드의 예시 화면 썸네일 — 고르기·대체·질의 수·만들기와 다시 쓰기."""
 
 import io
+import os
+import subprocess
+import sys
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
+from pathlib import Path
 from typing import Any
 
 import pytest
+from django.conf import settings
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -200,3 +205,50 @@ def test_unreadable_original_has_no_thumbnail(bot: Bot, owner: Client, broken: b
     STORE[place] = (broken, "image/png")
     assert owner.get(_thumb(shot)).status_code == 404
     assert not StoredFile.objects.filter(purpose="thumbnail").exists()
+
+
+# Pillow 의 버퍼는 tracemalloc 에 안 잡혀 새 프로세스의 RSS 최고점(VmHWM)을 잰다.
+_PEAK = """
+import sys, types, django
+django.setup()
+from vault import thumbnails
+
+def kib(key):
+    return next(int(line.split()[1]) for line in open("/proc/self/status") if line.startswith(key))
+
+data = open(sys.argv[1], "rb").read()
+thumbnails.storage.read_bytes = lambda stored: data
+before = kib("VmRSS")
+made = thumbnails._shrink(types.SimpleNamespace(content_type="image/png"))
+assert made is not None
+print(kib("VmHWM") - before)
+"""
+
+
+def test_large_original_is_not_copied_at_full_size(tmp_path: Path) -> None:
+    width, height = 2000, 4000
+    source = tmp_path / "large.png"
+    Image.new("RGBA", (width, height)).save(source, compress_level=1)
+    done = subprocess.run(
+        [sys.executable, "-c", _PEAK, str(source)],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=settings.BASE_DIR,
+        env={**os.environ, "DJANGO_SETTINGS_MODULE": "tests.settings"},
+    )
+    decoded = width * height * 4 // 1024  # 푼 원본 한 벌(KiB)
+    # 원본 크기 복사가 하나라도 생기면 두 벌이 된다.
+    assert int(done.stdout) < decoded * 1.5
+
+
+def test_thumbnail_of_a_transparent_palette_image_is_white(bot: Bot, owner: Client) -> None:
+    buffer = io.BytesIO()
+    image = Image.new("P", (1000, 700), 0)
+    image.putpalette([0, 0, 0])
+    image.save(buffer, "PNG", transparency=0)
+    made = _submit(bot, desktop=buffer.getvalue())
+    response = owner.get(_thumb(_shot(made, "desktop")))
+    with Image.open(io.BytesIO(response.content)) as small:
+        assert small.size == (480, 336)
+        assert small.getextrema() == ((255, 255), (255, 255), (255, 255))
