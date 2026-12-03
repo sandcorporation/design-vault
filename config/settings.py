@@ -44,7 +44,6 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "sandcorp_kit.audit.middleware.AuditMiddleware",
     "sandcorp_kit.auth.resource.BearerMiddleware",
-    "vault.access.HumanTokenGate",
     "sandcorp_kit.core.middleware.TenantMiddleware",
     "sandcorp_kit.perm.effective.ScopeMiddleware",
 ]
@@ -108,17 +107,24 @@ DESIGNER_WEBHOOK_URL = env.text("DESIGNER_WEBHOOK_URL", "")
 MCP_RESOURCE_URL = env.text("MCP_RESOURCE_URL", "http://localhost:8000/mcp")
 DESIGN_VAULT_OIDC_ISSUER = env.text("OIDC_ISSUER")
 
+
+def trusted_issuer(iss: str, jwks_uri: str, audience: str) -> dict[str, Any]:
+    """바깥 발급자 하나. 시험 설정도 이 함수로 만든다."""
+    # 바깥 스코프 이름(`design:read`) → 키트 스코프 문법(`design.read`).
+    scope_map = {"design:read": "design.read", "design:write": "design.write"}
+    return {
+        "iss": iss,
+        "jwks_uri": jwks_uri,
+        "audience": audience,
+        "typ": ["JWT", "at+jwt"],
+        "scope_map": scope_map,
+        # 보호 자원 메타데이터·401 챌린지가 알리는 이름. 발급자가 아는 바깥 이름이어야 한다.
+        "scopes_supported": list(scope_map),
+    }
+
+
 _TRUSTED_ISSUERS = (
-    [
-        {
-            "iss": DESIGN_VAULT_OIDC_ISSUER,
-            "jwks_uri": env.text("OIDC_JWKS_URI"),
-            "audience": MCP_RESOURCE_URL,
-            "typ": ["JWT", "at+jwt"],
-            # 바깥 스코프 이름(`design:read`) → 키트 스코프 문법(`design.read`).
-            "scope_map": {"design:read": "design.read", "design:write": "design.write"},
-        }
-    ]
+    [trusted_issuer(DESIGN_VAULT_OIDC_ISSUER, env.text("OIDC_JWKS_URI"), MCP_RESOURCE_URL)]
     if DESIGN_VAULT_OIDC_ISSUER
     else []
 )
@@ -174,6 +180,7 @@ SANDCORP_KIT: dict[str, Any] = {
         "PROVIDERS": _LOGIN_PROVIDERS,
         "ALLOW_SOCIAL_LOGIN": "vault.access.allow_social_login",
         "ON_FIRST_SOCIAL_LOGIN": "vault.access.create_account",
+        "ALLOW_FEDERATED_USER": "vault.access.allow_human_token",
         "ON_FIRST_FEDERATED_LOGIN": "vault.access.first_human_token",
     },
     "MCP": {
