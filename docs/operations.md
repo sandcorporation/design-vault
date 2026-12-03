@@ -71,6 +71,8 @@ python manage.py kit_clients federated list
 - 목록 밖 `sub`·회원 토큰(`acct`)·design 스코프 없는 토큰은 403 이고 계정이 생기지 않는다. 없거나 틀리거나 `aud` 가 다른 토큰은 401 이다. 목록이 비면 사람 토큰은 하나도 받지 않는다.
 - 읽기·쓰기는 토큰 스코프(`design:read`·`design:write`)가 가른다. 첫 호출 때 계정·멤버십·`design_human` 역할이 만들어진다.
 - 목록에서 빼면 다음 호출부터 403 이다. 감사의 행위자는 토큰의 `sub` 다.
+- 사람 토큰 거부는 보안 감사 `auth.federated.refused`(`meta.reason` = `not_allowed`)로 남는다.
+- 목록 밖·회원 토큰·design 스코프 없음은 감사에서 가를 수 없다(키트 훅이 참·거짓만 받는다).
 
 ## 배포
 

@@ -74,6 +74,17 @@ def test_sub_removed_from_allowlist_is_403_on_next_call(
     _assert_forbidden(human, made)
 
 
+def test_human_token_posing_as_registered_bot_is_403(
+    bot: Bot, idp: FakeIssuer, clock: FixedClock
+) -> None:
+    """`sub` 만 `client:` 꼴이고 `client_id` 가 다르면 사람 토큰이다 — 봇 등록을 빌리지 못한다."""
+    _assert_forbidden(Human(idp, sub=f"client:{bot.client_id}"), _request())
+    assert not AuditEvent.objects.filter(action="mcp.tool.called").exists()
+    refused = AuditEvent.objects.filter(action="auth.federated.refused")
+    assert {row.meta["reason"] for row in refused} == {"not_allowed"}
+    _assert_no_rows()
+
+
 @pytest.mark.parametrize(
     "claims",
     [{"aud": "https://other.example.test/mcp"}, {"exp": 1}, {"iss": "https://evil.example.test"}],
@@ -179,7 +190,8 @@ def test_403_never_carries_inside_scope_names(idp: FakeIssuer, clock: FixedClock
     assert short.status_code == 403
     challenge = short["WWW-Authenticate"]
     assert 'scope="design:write"' in challenge and "design." not in challenge
-    # 본문의 `data.scope` 는 키트가 만든다(키트 이슈). 사람 규칙의 403 은 헤더·본문 모두 본다.
+    assert short.json()["error"]["data"]["scope"] == "design:write"
+    assert "design." not in short.content.decode()
     for human in (Human(idp, sub="stranger-sub"), Human(idp, scope="openid")):
         refused = human.rpc("list_requests", {})
         assert refused.status_code == 403

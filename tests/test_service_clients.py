@@ -49,7 +49,7 @@ def test_reader_role_cannot_write_even_with_write_scope_token(
     assert response.json()["error"] == {
         "code": -32003,
         "message": "insufficient_scope",
-        "data": {"error": "insufficient_scope", "scope": "design.write"},
+        "data": {"error": "insufficient_scope", "scope": "design:write"},
     }
     assert DesignRequest.objects.get(pk=made).status == "queued"
 
