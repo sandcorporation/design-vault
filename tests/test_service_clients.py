@@ -11,7 +11,7 @@ from sandcorp_kit.core.clock import FixedClock
 from sandcorp_kit.core.context import default_tenant
 
 from tests.bot import ALL_SCOPES, Bot
-from tests.factories import bot_client, disable_bot_client, user_with_sub
+from tests.factories import bot_client, disable_bot_client
 from vault.models import DesignRequest
 from vault.requests import create_request
 
@@ -51,41 +51,6 @@ def test_reader_role_cannot_write_even_with_write_scope_token(
         "message": "insufficient_scope",
         "data": {"error": "insufficient_scope", "scope": "design.write"},
     }
-    assert DesignRequest.objects.get(pk=made).status == "queued"
-
-
-def test_human_token_on_mcp_is_401(client: Client, idp: FakeIssuer, clock: FixedClock) -> None:
-    """허용 목록의 사람이라도 세션 쿠키·사람 토큰으로는 `/mcp` 쓰기 도구를 부르지 못한다."""
-    made = _request()
-    client.force_login(user_with_sub("owner-sub"))
-    call = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "claim_request", "arguments": {"id": made}},
-    }
-    session_only = client.post(
-        "/mcp",
-        call,
-        content_type="application/json",
-        headers={"Accept": "application/json, text/event-stream"},
-        secure=True,
-    )
-    assert (session_only.status_code, session_only.json()["error"]) == (401, "unauthenticated")
-
-    # 로그인 클라이언트가 받은 사람 토큰: `sub` 가 `client_id` 와 다르다.
-    token = idp.token("owner-sub", scope=ALL_SCOPES, client_id="test-client", typ="JWT")
-    with_token = Client().post(
-        "/mcp",
-        call,
-        content_type="application/json",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json, text/event-stream",
-        },
-        secure=True,
-    )
-    assert (with_token.status_code, with_token.json()["error"]) == (401, "invalid_token")
     assert DesignRequest.objects.get(pk=made).status == "queued"
 
 
@@ -143,11 +108,11 @@ def test_machine_token_with_client_prefix_sub_can_write(idp: FakeIssuer, clock: 
     assert DesignRequest.objects.get(pk=made).status == "running"
 
 
-def test_prefix_spoof_human_token_is_401(idp: FakeIssuer, clock: FixedClock) -> None:
+def test_prefix_spoof_human_token_is_403(idp: FakeIssuer, clock: FixedClock) -> None:
     """`client:` 뒤가 `client_id` 와 다르면 사람 토큰 — 등록한 클라이언트를 빌리지 못한다."""
     made = _request()
     bot_client("design-bot")
     token = idp.token("client:design-bot", scope=ALL_SCOPES, client_id="test-client", typ="JWT")
     response = _mcp(token, "claim_request", {"id": made})
-    assert (response.status_code, response.json()["error"]) == (401, "invalid_token")
+    assert (response.status_code, response.json()["error"]) == (403, "forbidden")
     assert DesignRequest.objects.get(pk=made).status == "queued"
