@@ -9,6 +9,7 @@ from django.db import connection
 from PIL import Image, ImageFile
 from sandcorp_kit.audit.models import AuditEvent
 from sandcorp_kit.core.clock import FixedClock
+from sandcorp_kit.storage import service as storage
 from sandcorp_kit.storage.fake import STORE
 from sandcorp_kit.storage.models import StoredFile
 
@@ -138,6 +139,7 @@ def test_cleanup(bot: Bot, claim_id: str, clock: FixedClock) -> None:
     running_claim = bot.ok("claim_request", id=running.pk)["claim_id"]
     kept = bot.upload(running_claim)
 
+    clock.advance(storage.URL_EXPIRES + 1)
     assert cleanup_files() == 3  # 남은 완료분·pending·실패 요청 것
     assert set(Screenshot.objects.values_list("pk", flat=True)) == {*design["screenshots"], kept}
     assert spare not in set(Screenshot.objects.values_list("pk", flat=True))
@@ -145,6 +147,38 @@ def test_cleanup(bot: Bot, claim_id: str, clock: FixedClock) -> None:
 
     clock.advance(2 * 3600)  # claim 이 끝난 running 의 것도 지운다
     assert cleanup_files() == 1
+
+
+def test_cleanup_removes_stale_pending_screenshot(
+    bot: Bot, claim_id: str, clock: FixedClock
+) -> None:
+    data = image_bytes()
+    upload = bot.ok("upload_screenshot", **bot.begin(claim_id, data))["upload"]
+    assert bot.put(upload, data) == 200  # 올리고 완료하지 않은 채 남긴다
+    bot.ok("fail_request", claim_id=claim_id, reason="x")
+
+    clock.advance(storage.URL_EXPIRES + 1)
+    assert cleanup_files() == 1
+    assert not Screenshot.objects.exists()
+    assert list(StoredFile.objects.values_list("status", flat=True)) == ["deleted"]
+    assert _objects() == []
+
+
+def test_cleanup_waits_for_upload_signature_to_expire(
+    bot: Bot, claim_id: str, clock: FixedClock
+) -> None:
+    data = image_bytes()
+    upload = bot.ok("upload_screenshot", **bot.begin(claim_id, data))["upload"]
+    bot.ok("fail_request", claim_id=claim_id, reason="x")
+
+    clock.advance(storage.URL_EXPIRES - 1)
+    assert cleanup_files() == 0  # 서명이 살아 있는 동안은 행을 지우지 않는다
+    assert bot.put(upload, data) == 200  # 늦게 온 PUT
+
+    clock.advance(2)
+    assert bot.put(upload, data) == 403
+    assert cleanup_files() == 1
+    assert _objects() == []
 
 
 def _claiming(width: int, height: int) -> bytes:
