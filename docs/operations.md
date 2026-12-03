@@ -66,9 +66,9 @@ python manage.py kit_clients federated list
 
 ### 사람 토큰
 
-`/mcp` 는 `OIDC_ISSUER` 의 사람 토큰(`aud` = `MCP_RESOURCE_URL`)도 받는다. `sub` 가 `DESIGN_VAULT_ALLOWED_SUBS`(화면 로그인과 같은 목록)에 있고 `acct` 클레임이 없어야 한다.
+`/mcp` 는 `OIDC_ISSUER` 의 사람 토큰(`aud` = `MCP_RESOURCE_URL`)도 받는다. `sub` 가 `DESIGN_VAULT_ALLOWED_SUBS`(화면 로그인과 같은 목록)에 있고, `acct` 클레임이 없고, `design:read`·`design:write` 중 하나는 가져야 한다. 요청마다 본다.
 
-- 목록 밖 `sub`·회원 토큰(`acct`)은 403, 없거나 틀리거나 `aud` 가 다른 토큰은 401 이다. 목록이 비면 사람 토큰은 하나도 받지 않는다.
+- 목록 밖 `sub`·회원 토큰(`acct`)·design 스코프 없는 토큰은 403 이고 계정이 생기지 않는다. 없거나 틀리거나 `aud` 가 다른 토큰은 401 이다. 목록이 비면 사람 토큰은 하나도 받지 않는다.
 - 읽기·쓰기는 토큰 스코프(`design:read`·`design:write`)가 가른다. 첫 호출 때 계정·멤버십·`design_human` 역할이 만들어진다.
 - 목록에서 빼면 다음 호출부터 403 이다. 감사의 행위자는 토큰의 `sub` 다.
 

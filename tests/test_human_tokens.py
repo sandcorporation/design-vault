@@ -11,8 +11,10 @@ from sandcorp_kit.auth.models import FederatedSubject
 from sandcorp_kit.auth.social import SocialProfile
 from sandcorp_kit.auth.testing import FakeIssuer
 from sandcorp_kit.core.clock import FixedClock
+from sandcorp_kit.core.models import Membership
+from sandcorp_kit.perm.models import RoleAssignment
 
-from tests.bot import Human
+from tests.bot import Bot, Human
 from vault.access import create_account
 from vault.models import DesignRequest
 from vault.requests import create_request
@@ -114,6 +116,74 @@ def test_human_token_reuses_web_login_account(idp: FakeIssuer, clock: FixedClock
     web = create_account(SocialProfile("sandcorp", "owner-sub", issuer=idp.iss))
     Human(idp).ok("list_requests")
     assert [row.user for row in FederatedSubject.objects.all()] == [web]
+
+
+def _assert_no_rows() -> None:
+    assert not User.objects.exists() and not FederatedSubject.objects.exists()
+    assert not Membership.objects.exists() and not RoleAssignment.objects.exists()
+
+
+@pytest.mark.parametrize("scope", ["", "openid profile", "design:admin"])
+def test_allowed_human_without_design_scope_is_403_and_creates_nothing(
+    scope: str, idp: FakeIssuer, clock: FixedClock
+) -> None:
+    _assert_forbidden(Human(idp, scope=scope), _request())
+    _assert_no_rows()
+
+
+def test_connected_human_without_design_scope_is_403(idp: FakeIssuer, clock: FixedClock) -> None:
+    Human(idp).ok("list_requests")
+    _assert_forbidden(Human(idp, scope="openid"), _request())
+
+
+def test_first_connection_refuses_outsider_even_without_per_request_hook(
+    idp: FakeIssuer, clock: FixedClock, settings: Any
+) -> None:
+    """요청마다 훅 설정이 빠져도 첫 연결 훅은 같은 판정으로 닫는다."""
+    auth = {**settings.SANDCORP_KIT["AUTH"], "ALLOW_FEDERATED_USER": ""}
+    settings.SANDCORP_KIT = {**settings.SANDCORP_KIT, "AUTH": auth}
+    response = Human(idp, sub="stranger-sub").rpc("list_requests", {})
+    assert response.status_code == 401
+    _assert_no_rows()
+
+
+def test_design_human_role_holds_only_design_read_and_write(
+    idp: FakeIssuer, clock: FixedClock
+) -> None:
+    Human(idp).ok("list_requests")
+    rows = RoleAssignment.objects.values_list("role__key", "role__scopes")
+    assert [(key, sorted(scopes)) for key, scopes in rows] == [
+        ("design_human", ["design.read", "design.write"])
+    ]
+
+
+def test_machine_token_is_not_asked_by_human_rule(bot: Bot, idp: FakeIssuer, settings: Any) -> None:
+    settings.DESIGN_VAULT_ALLOWED_SUBS = frozenset()
+    bot.ok("list_requests")
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer not-a-token"}])
+def test_401_challenge_names_outside_scopes(
+    headers: dict[str, str], client: Client, idp: FakeIssuer
+) -> None:
+    response = client.post(
+        "/mcp", "{}", content_type="application/json", headers=headers, secure=True
+    )
+    assert response.status_code == 401
+    assert 'scope="design:read design:write"' in response["WWW-Authenticate"]
+
+
+def test_403_never_carries_inside_scope_names(idp: FakeIssuer, clock: FixedClock) -> None:
+    made = _request()
+    short = Human(idp, scope="design:read").rpc("claim_request", {"id": made})
+    assert short.status_code == 403
+    challenge = short["WWW-Authenticate"]
+    assert 'scope="design:write"' in challenge and "design." not in challenge
+    # 본문의 `data.scope` 는 키트가 만든다(키트 이슈). 사람 규칙의 403 은 헤더·본문 모두 본다.
+    for human in (Human(idp, sub="stranger-sub"), Human(idp, scope="openid")):
+        refused = human.rpc("list_requests", {})
+        assert refused.status_code == 403
+        assert "design." not in str(refused.headers) + refused.content.decode()
 
 
 def test_allowed_human_with_read_scope_cannot_write(idp: FakeIssuer, clock: FixedClock) -> None:

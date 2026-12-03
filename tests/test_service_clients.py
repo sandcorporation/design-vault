@@ -44,7 +44,7 @@ def test_reader_role_cannot_write_even_with_write_scope_token(
     response = reader.rpc("claim_request", {"id": made})
     assert response.status_code == 403
     assert response["WWW-Authenticate"].startswith(
-        'Bearer error="insufficient_scope", scope="design.write"'
+        'Bearer error="insufficient_scope", scope="design:write"'
     )
     assert response.json()["error"] == {
         "code": -32003,

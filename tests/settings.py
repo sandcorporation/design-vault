@@ -35,13 +35,7 @@ SANDCORP_KIT = {
             }
         },
         "TRUSTED_ISSUERS": [
-            {
-                "iss": TEST_ISSUER,
-                "jwks_uri": f"{TEST_ISSUER}/.well-known/jwks.json",
-                "audience": MCP_RESOURCE_URL,
-                "typ": ["JWT", "at+jwt"],
-                "scope_map": {"design:read": "design.read", "design:write": "design.write"},
-            }
+            trusted_issuer(TEST_ISSUER, f"{TEST_ISSUER}/.well-known/jwks.json", MCP_RESOURCE_URL)
         ],
     },
     "MCP": {

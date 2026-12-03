@@ -1,7 +1,7 @@
 """사람 접근 규칙. 판정은 `identity_allowed` 한 함수다.
 
 로그인(`allow_social_login`·`create_account`)과 로그인 뒤 모든 화면(`allowed_only`), `/mcp` 의
-사람 토큰(`require_human_token`)이 거친다.
+사람 토큰(`allow_human_token`)이 거친다.
 """
 
 import hashlib
@@ -15,21 +15,20 @@ from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AnonymousUser, User
 from django.contrib.auth.views import redirect_to_login
 from django.db import transaction
-from django.http import HttpRequest, HttpResponse, HttpResponseBase
+from django.http import HttpRequest, HttpResponseBase
 from django.shortcuts import render
 from django.urls import reverse
-from sandcorp_kit.audit.security import refuse
 from sandcorp_kit.auth.models import ExternalIdentity
-from sandcorp_kit.auth.resource import ACCESS_TOKEN_ATTR
 from sandcorp_kit.auth.social import SocialProfile
 from sandcorp_kit.auth.tokens import ACCOUNT_KIND_CLAIM, AccessToken
 from sandcorp_kit.core.context import default_tenant, with_tenant
-from sandcorp_kit.core.errors import NotPermitted
-from sandcorp_kit.core.middleware import answer
 from sandcorp_kit.core.models import Membership
 from sandcorp_kit.core.ops import system_principal
+from sandcorp_kit.core.scopes import intersect
 from sandcorp_kit.perm.conf import MEMBER_MANAGE
 from sandcorp_kit.perm.roles import assign_role
+
+HUMAN_ROLE = "design_human"
 
 
 def identity_allowed(provider: str, issuer: str, sub: str) -> bool:
@@ -71,27 +70,29 @@ def _account(provider: str, issuer: str, sub: str) -> User:
     return user
 
 
-def require_human_token(access: AccessToken) -> None:
-    """`/mcp` 의 사람 토큰 규칙. 아니면 403.
+def allow_human_token(access: AccessToken) -> bool:
+    """`/mcp` 의 사람 토큰 규칙(키트 `ALLOW_FEDERATED_USER`, 요청마다 — 거짓이면 403).
 
-    인증 서버는 대표 토큰에 `acct` 를 싣지 않고 회원 토큰에는 `acct=member` 를 싣는다. 표지가
-    있으면 허용 목록과 무관하게 거부한다. 서명·`aud`·만료는 키트가 먼저 본다(401).
+    허용 목록의 `sub` 이고, 회원 표지가 없고(인증 서버는 대표 토큰에 `acct` 를 싣지 않고 회원
+    토큰에는 `acct=member` 를 싣는다), 스코프가 `design_human` 역할과 겹쳐야 한다. 서명·`aud`·
+    만료는 키트가 먼저 본다(401).
     """
-    if ACCOUNT_KIND_CLAIM in access.claims:
-        reason = "account_kind"
-    elif not identity_allowed(settings.DESIGN_VAULT_LOGIN_PROVIDER, access.issuer.iss, access.sub):
-        reason = "not_allowed"
-    else:
-        return
-    raise refuse(NotPermitted("허용되지 않은 계정입니다."), "auth.token.rejected", reason)
+    role_scopes = settings.SANDCORP_KIT["PERM"]["ROLES"][HUMAN_ROLE]["scopes"]
+    return (
+        ACCOUNT_KIND_CLAIM not in access.claims
+        and identity_allowed(settings.DESIGN_VAULT_LOGIN_PROVIDER, access.issuer.iss, access.sub)
+        and bool(intersect(access.scopes, role_scopes))
+    )
 
 
-def first_human_token(access: AccessToken) -> User:
+def first_human_token(access: AccessToken) -> User | None:
     """키트 `ON_FIRST_FEDERATED_LOGIN` — 허용된 사람에게 계정·멤버십·역할을 만든다(멱등).
 
-    쓸 수 있는 스코프는 토큰의 스코프와 이 역할이 함께 허락한 것이다.
+    키트는 `ALLOW_FEDERATED_USER` 를 먼저 부른다. 그 설정이 빠져도 행을 만들지 않게 같은 판정을
+    거친다(`None` 이면 401). 쓸 수 있는 스코프는 토큰의 스코프와 이 역할이 함께 허락한 것이다.
     """
-    require_human_token(access)
+    if not allow_human_token(access):
+        return None
     tenant = default_tenant()
     with transaction.atomic(), with_tenant(tenant):
         user = _account(settings.DESIGN_VAULT_LOGIN_PROVIDER, access.issuer.iss, access.sub)
@@ -104,25 +105,8 @@ def first_human_token(access: AccessToken) -> User:
             tenant_id=tenant.pk,
             scopes=frozenset({MEMBER_MANAGE, "design.read", "design.write"}),
         )
-        assign_role(assigner, membership.pk, "design_human")
+        assign_role(assigner, membership.pk, HUMAN_ROLE)
     return user
-
-
-# sandcorp-kit 이슈 #210 반영 판으로 올릴 때 지움: 키트 훅은 첫 연결에만 불린다.
-class HumanTokenGate:
-    """`BearerMiddleware` 바로 뒤. 사람 토큰은 요청마다 다시 본다(목록에서 빼면 곧바로 403)."""
-
-    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
-        self.get_response = get_response
-
-    def __call__(self, request: HttpRequest) -> HttpResponse:
-        access: AccessToken | None = getattr(request, ACCESS_TOKEN_ATTR, None)
-        if access is not None and not access.is_client:
-            try:
-                require_human_token(access)
-            except NotPermitted as error:
-                return answer(request, error)
-        return self.get_response(request)
 
 
 def login_start_url() -> str | None:
