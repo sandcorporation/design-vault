@@ -34,11 +34,12 @@ class Bot:
         if role is not None:
             bot_client(client_id, role)
 
+    def token(self) -> str:
+        return self.idp.token(self.client_id, scope=self.scope, client_id=self.client_id, typ="JWT")
+
     def rpc(self, tool: str, arguments: dict[str, Any]) -> Any:
         # 시계를 옮기는 시험이 있어 토큰은 부를 때마다 받는다(봇도 깨어날 때마다 받는다).
-        token = self.idp.token(
-            self.client_id, scope=self.scope, client_id=self.client_id, typ="JWT"
-        )
+        token = self.token()
         body = {
             "jsonrpc": "2.0",
             "id": 1,
@@ -120,3 +121,18 @@ class Bot:
         design["screenshots"] = self.shots(claim_id)
         design.update(changes)
         return design
+
+
+class Human(Bot):
+    """사람 토큰으로 부른다: `sub` 가 `client_id` 와 다르다. `claims` 로 클레임을 바꾼다."""
+
+    def __init__(
+        self, idp: FakeIssuer, sub: str = "owner-sub", scope: str = ALL_SCOPES, **claims: Any
+    ):
+        super().__init__(idp, client_id="mcp-client", scope=scope, role=None)
+        self.sub, self.claims = sub, claims
+
+    def token(self) -> str:
+        return self.idp.token(
+            self.sub, scope=self.scope, client_id=self.client_id, typ="JWT", **self.claims
+        )

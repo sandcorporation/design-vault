@@ -41,7 +41,7 @@ worker 는 매시 30분에 청소를 돈다. 마지막 claim 이 만료되고 60
 
 ### 등록·끄기
 
-`/mcp` 는 등록한 클라이언트의 토큰만 받는다. `<iss>` 는 `OIDC_ISSUER` 값 그대로, `<client_id>` 는 토큰의 `client_id` 클레임에서 **접두어 없는** 값이다. 토큰의 `sub` 는 `client:<client_id>` 또는 `<client_id>` 여야 한다. `OIDC_ISSUER`·`OIDC_JWKS_URI` 가 설정돼 있어야 등록된다.
+`/mcp` 의 기계 토큰은 등록한 클라이언트의 것만 받는다(사람 토큰은 아래 「사람 토큰」). `<iss>` 는 `OIDC_ISSUER` 값 그대로, `<client_id>` 는 토큰의 `client_id` 클레임에서 **접두어 없는** 값이다. 토큰의 `sub` 는 `client:<client_id>` 또는 `<client_id>` 여야 한다. `OIDC_ISSUER`·`OIDC_JWKS_URI` 가 설정돼 있어야 등록된다.
 
 `client:` 를 붙여 등록한 행은 맞지 않아 401(`invalid_token`, 보안 기록 사유 `unknown_client`)이 난다. 그 행은 끄고 접두어 없이 다시 등록한다.
 
@@ -61,6 +61,14 @@ python manage.py kit_clients federated list
 ```
 
 쓸 수 있는 스코프는 토큰의 스코프(`design:read`·`design:write`)와 배정한 역할이 함께 허락한 것이다.
+
+### 사람 토큰
+
+`/mcp` 는 `OIDC_ISSUER` 의 사람 토큰(`aud` = `MCP_RESOURCE_URL`)도 받는다. `sub` 가 `DESIGN_VAULT_ALLOWED_SUBS`(화면 로그인과 같은 목록)에 있고 `acct` 클레임이 없어야 한다.
+
+- 목록 밖 `sub`·회원 토큰(`acct`)은 403, 없거나 틀리거나 `aud` 가 다른 토큰은 401 이다. 목록이 비면 사람 토큰은 하나도 받지 않는다.
+- 읽기·쓰기는 토큰 스코프(`design:read`·`design:write`)가 가른다. 첫 호출 때 계정·멤버십·`design_human` 역할이 만들어진다.
+- 목록에서 빼면 다음 호출부터 403 이다. 감사의 행위자는 토큰의 `sub` 다.
 
 ## 배포
 

@@ -43,6 +43,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "sandcorp_kit.audit.middleware.AuditMiddleware",
     "sandcorp_kit.auth.resource.BearerMiddleware",
+    "vault.access.HumanTokenGate",
     "sandcorp_kit.core.middleware.TenantMiddleware",
     "sandcorp_kit.perm.effective.ScopeMiddleware",
 ]
@@ -94,7 +95,8 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
 EMAIL_BACKEND = "sandcorp_kit.core.mail.GuardedBackend"
 
 # ── 사람 접근 ────────────────────────────────────────────────────────────────
-# 허용 목록: 로그인 제공자의 계정 식별자(`sub`). 비어 있으면 아무도 못 들어간다.
+# 허용 목록: 로그인 제공자의 계정 식별자(`sub`). 화면 로그인과 `/mcp` 의 사람 토큰이 함께 쓴다.
+# 비어 있으면 아무도 못 들어간다.
 DESIGN_VAULT_ALLOWED_SUBS = frozenset(env.items("DESIGN_VAULT_ALLOWED_SUBS"))
 DESIGN_VAULT_LOGIN_PROVIDER = env.text("DESIGN_VAULT_LOGIN_PROVIDER", "sandcorp")
 LOGIN_URL = "/login"
@@ -167,6 +169,7 @@ SANDCORP_KIT: dict[str, Any] = {
         "PROVIDERS": _LOGIN_PROVIDERS,
         "ALLOW_SOCIAL_LOGIN": "vault.access.allow_social_login",
         "ON_FIRST_SOCIAL_LOGIN": "vault.access.create_account",
+        "ON_FIRST_FEDERATED_LOGIN": "vault.access.first_human_token",
     },
     "MCP": {
         "RESOURCE": MCP_RESOURCE_URL,
@@ -194,6 +197,8 @@ SANDCORP_KIT: dict[str, Any] = {
             # 사람 없는 클라이언트(디자인 봇)에 배정하는 역할.
             "design_bot": {"name": "디자인 봇", "scopes": ["design.read", "design.write"]},
             "design_reader": {"name": "디자인 읽기", "scopes": ["design.read"]},
+            # 허용 목록의 사람이 `/mcp` 를 처음 부를 때 배정한다.
+            "design_human": {"name": "허용된 사람", "scopes": ["design.read", "design.write"]},
         }
     },
     "OUTBOUND": {"ALLOW": env.items("OUTBOUND_ALLOW")},
