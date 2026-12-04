@@ -67,8 +67,6 @@ def _preload_urlconf() -> None:
     """첫 요청의 URLconf·스키마 구성 비용을 어느 시험도 혼자 내지 않게 미리 치른다."""
     from django.urls import get_resolver
 
-    if os.environ.get("M_NO_PRELOAD"):
-        return
     _ = get_resolver().url_patterns
 
 
@@ -77,8 +75,7 @@ def _preload_heavy_modules() -> None:
     """처음 쓸 때 늦게 읽는 모듈을 미리 읽는다(Pillow 의 형식 플러그인)."""
     from PIL import Image
 
-    if not os.environ.get("M_NO_PRELOAD"):
-        Image.init()
+    Image.init()
 
 
 def _no_outside(host: str, port: int) -> list[str]:
@@ -164,7 +161,7 @@ def _fast_flush() -> Generator[None]:
     full = TransactionTestCase._fixture_teardown  # type: ignore[attr-defined]
 
     def teardown(case: TransactionTestCase) -> None:
-        if not os.environ.get("M_FULL_FLUSH") and _baseline and _flush_written(_baseline):
+        if _baseline and _flush_written(_baseline):
             return
         full(case)
         # post_migrate 가 행을 새 id 로 다시 만든다 — 다음 transactional 시험이 새로 기억한다.

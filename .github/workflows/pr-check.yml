@@ -88,16 +88,18 @@ jobs:
       DB_PASSWORD: local-only
       TESTS: ${{ needs.plan.outputs.tests }}
     steps:
-      # 첫 단계에서 DB 를 띄워 설치와 겹친다. 스크립트가 필요해 체크아웃이 먼저다.
+      # 첫 단계에서 DB 와 Chrome 을 띄워 설치와 겹친다. 스크립트가 필요해 체크아웃이 먼저다.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: env.TESTS != 'none'
         with:
           persist-credentials: false
-      - name: DB 띄우기(백그라운드)와 시험 마감
+      - name: DB·Chrome 띄우기(백그라운드)와 시험 마감
         if: env.TESTS != 'none'
         run: |
           echo "TEST_DEADLINE=$(($(date +%s) + 150))" >>"$GITHUB_ENV" # 잡 한도 3분보다 앞
           bash scripts/ci/db.sh start
+          # 새 러너의 첫 Chrome 기동(약 10초)을 브라우저 시험이 혼자 내지 않게 미리 띄운다.
+          (timeout 40 google-chrome --headless=new --disable-gpu --dump-dom about:blank >/dev/null 2>&1 &)
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         if: env.TESTS != 'none'
         with:
@@ -119,13 +121,7 @@ jobs:
           echo "TEST_DB_TEMPLATE=design_vault_template" >>"$GITHUB_ENV"
       - name: 전체 시험
         if: env.TESTS == 'all'
-        run: bash scripts/ci/measure.sh
-      - name: 임시(#40) 템플릿 캐시 저장
-        if: steps.pgtpl.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .ci-cache/pgtpl.sql
-          key: ${{ steps.pgtpl.outputs.cache-primary-key }}
+        run: make test PYTEST_ARGS="--assert=plain --random-order --durations=10 --junitxml=junit.xml"
       - name: 바뀐 시험(초안 PR)
         if: env.TESTS != 'all' && env.TESTS != 'none'
         run: |
