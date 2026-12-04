@@ -1,6 +1,7 @@
 """진짜 브라우저(설치된 Chrome)로 보는 화면 — CSP 아래에서 화면이 움직이고 예시가 갇혀 있는지."""
 
 from collections.abc import Generator
+from pathlib import Path
 
 import pytest
 from django.conf import settings
@@ -8,11 +9,14 @@ from django.test import Client
 from playwright.sync_api import Browser, Page, expect, sync_playwright
 from pytest_django.live_server_helper import LiveServer
 
+from conftest import call_failed_key
 from tests.bot import Bot
 from tests.factories import user_with_sub
 from vault.models import Design
 from vault.requests import create_request
 
+# 브라우저 시험 하나의 본문 벽시계 한도(초).
+pytestmark = pytest.mark.timeout(3, func_only=True)
 EXAMPLE = "<!doctype html><style>h1{color:#2f5bea}</style><h1>예시 화면</h1>"
 # 검사를 지나칠 수 없는 값이다. 검사가 놓쳤다고 치고 둘째 막(sandbox·CSP)을 본다.
 HOSTILE = (
@@ -33,7 +37,9 @@ def browser() -> Generator[Browser]:
 
 
 @pytest.fixture
-def page(browser: Browser, live_server: LiveServer, client: Client) -> Generator[Page]:
+def page(
+    browser: Browser, live_server: LiveServer, client: Client, request: pytest.FixtureRequest
+) -> Generator[Page]:
     client.force_login(user_with_sub("owner-sub"))
     session = client.cookies[settings.SESSION_COOKIE_NAME].value
     context = browser.new_context(
@@ -44,9 +50,15 @@ def page(browser: Browser, live_server: LiveServer, client: Client) -> Generator
     )
     # 시험은 바깥에 나가지 않는다.
     context.route(lambda url: not url.startswith(live_server.url), lambda route: route.abort())
+    # DOM 스냅숏은 sandbox 예시 안에 스크립트를 넣으려다 콘솔 오류를 낸다 — 화면 사진만 남긴다.
+    context.tracing.start(screenshots=True)
     opened = context.new_page()
     opened.set_default_timeout(2_500)
     yield opened
+    # 추적 파일은 실패한 시험만 남긴다.
+    failed = request.node.stash.get(call_failed_key, False)
+    trace = Path("test-results") / f"{request.node.name}.zip" if failed else None
+    context.tracing.stop(path=trace)
     context.close()
 
 

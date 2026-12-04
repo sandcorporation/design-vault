@@ -15,41 +15,174 @@ concurrency:
 jobs:
   check:
     uses: ./.github/workflows/pr-check.yml
-    # pr-check.yml 의 잡이 요청하는 만큼. 실행 취소 단계는 PR 에서만 돈다.
+    # pr-check.yml 의 잡이 요청하는 만큼. 취소 잡은 PR 에서만 돌지만 상한은 열어야 한다.
     permissions:
       contents: read
       actions: write
-      pull-requests: read
 
-  image:
+  # 캐시를 저장하는 곳은 여기뿐이다(PR 검사는 복원만). 승격은 이 잡을 기다리지 않는다.
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "45432"
+      DB_NAME: design_vault
+      DB_USER: design_vault
+      DB_PASSWORD: local-only
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash scripts/ci/db.sh start
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          save-cache: true
+      - uses: actions/cache/restore@v6
+        with:
+          path: .mypy_cache
+          key: mypy-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          restore-keys: mypy-${{ hashFiles('uv.lock') }}-
+      - run: make typecheck
+      - uses: actions/cache/save@v6
+        with:
+          path: .mypy_cache
+          key: mypy-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+      - id: pgtpl
+        uses: actions/cache/restore@v6
+        with:
+          path: .ci-cache/pgtpl.sql
+          key: pgtpl-${{ hashFiles('uv.lock', 'vault/migrations/**', 'vault/models.py', 'config/settings.py', 'tests/settings.py') }}
+          lookup-only: true
+      - if: steps.pgtpl.outputs.cache-hit != 'true'
+        run: |
+          bash scripts/ci/db.sh wait
+          uv run --locked python manage.py migrate --noinput --settings=tests.settings
+          bash scripts/ci/db.sh dump .ci-cache/pgtpl.sql
+      - if: steps.pgtpl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .ci-cache/pgtpl.sql
+          key: pgtpl-${{ hashFiles('uv.lock', 'vault/migrations/**', 'vault/models.py', 'config/settings.py', 'tests/settings.py') }}
+
+  # 같은 입력의 이미지가 이미 있으면 굽지 않고 태그만 단다.
+  image-plan:
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      inputs: ${{ steps.inputs.outputs.tag }}
+      found: ${{ steps.found.outputs.found }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: inputs
+        run: |
+          tag=$(bash scripts/ci/image_inputs.sh)
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: found
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:${{ steps.inputs.outputs.tag }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE" >/dev/null 2>&1; then found=true; else found=false; fi
+          echo "$IMAGE found=$found"
+          echo "found=$found" >>"$GITHUB_OUTPUT"
+
+  image-amd64:
+    needs: image-plan
+    if: needs.image-plan.outputs.found != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v5
-      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}:${{ github.sha }}
-            ghcr.io/${{ github.repository }}:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          platforms: linux/amd64
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-amd64
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-amd64,mode=max,compression=zstd
+
+  image-arm64:
+    needs: image-plan
+    if: needs.image-plan.outputs.found != 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-arm64
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-arm64,mode=max,compression=zstd
+
+  # 두 아키텍처를 한 태그로 묶거나(새로 구움), 같은 입력의 이미지에 이 커밋의 태그를 단다.
+  image:
+    needs: [image-plan, image-amd64, image-arm64]
+    if: ${{ !cancelled() && needs.image-plan.result == 'success' && !contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          SHA: ${{ github.sha }}
+          INPUTS: ${{ needs.image-plan.outputs.inputs }}
+          FOUND: ${{ needs.image-plan.outputs.found }}
+          AMD64: ${{ needs.image-amd64.outputs.digest }}
+          ARM64: ${{ needs.image-arm64.outputs.digest }}
+        run: |
+          if [ "$FOUND" = true ]; then
+            sources=("$IMAGE:$INPUTS")
+          else
+            [ -n "$AMD64" ] && [ -n "$ARM64" ]
+            sources=("$IMAGE@$AMD64" "$IMAGE@$ARM64")
+          fi
+          docker buildx imagetools create -t "$IMAGE:$SHA" -t "$IMAGE:latest" -t "$IMAGE:$INPUTS" "${sources[@]}"
 
   promote:
     needs: [check, image]
-    # 검사 안에서 건너뛴 잡이 있어도 승격이 같이 건너뛰어지지 않게 결과를 직접 본다.
+    # 검사·이미지 안에서 건너뛴 잡이 있어도 승격이 같이 건너뛰어지지 않게 결과를 직접 본다.
     if: ${{ !cancelled() && needs.check.result == 'success' && needs.image.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3

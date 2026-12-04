@@ -1,5 +1,7 @@
 """시험 설정. 값은 모두 가짜다."""
 
+import os
+
 from config.settings import *
 
 DEBUG = False
@@ -68,3 +70,7 @@ DESIGNER_WEBHOOK_URL = "https://hooks.example.test/designer/test-hook"
 
 # 정적 파일은 없다. 시험의 live_server 가 문자열 값을 요구한다.
 STATIC_URL = "/static/"
+
+# CI 가 마이그레이션 적용본을 되살려 둔 템플릿 DB 이름. 있으면 시험 DB 를 그것에서 복제한다.
+if template := os.environ.get("TEST_DB_TEMPLATE"):
+    globals()["DATABASES"]["default"]["TEST"] = {"TEMPLATE": template}

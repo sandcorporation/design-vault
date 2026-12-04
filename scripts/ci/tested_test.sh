@@ -9,12 +9,9 @@ cat >"$tmp/gh" <<'SH'
 #!/usr/bin/env bash
 # gh api <경로> --jq <식>
 case "$2" in
-  */pulls) file=pulls ;;
-  */git/commits/main1) file=merged ;;
-  */git/commits/head1) file=head ;;
-  */compare/parent1...head1) file=compare ;;
-  */runs\?head_sha=head1*) file=runs ;;
-  */runs/7/jobs) file=jobs ;;
+  */git/commits/main1) file=commit ;;
+  */actions/artifacts\?name=pr-check-passed-t1\&*) file=artifacts ;;
+  */actions/runs/7) file=run ;;
   *) exit 1 ;;
 esac
 jq -r "$4" "$FIXTURES/$file"
@@ -23,14 +20,9 @@ chmod +x "$tmp/gh"
 export PATH="$tmp:$PATH" FIXTURES="$tmp" GH_REPO=owner/name
 
 reset() {
-  cat >"$tmp/pulls" <<'J'
-[{"merge_commit_sha":"main1","merged_at":"2000-01-01T00:00:00Z","base":{"ref":"main"},"head":{"sha":"head1","repo":{"full_name":"owner/name"}}}]
-J
-  echo '{"tree":{"sha":"t1"},"parents":[{"sha":"parent1"}]}' >"$tmp/merged"
-  echo '{"tree":{"sha":"t1"}}' >"$tmp/head"
-  echo '{"status":"ahead"}' >"$tmp/compare"
-  echo '{"workflow_runs":[{"id":7,"status":"completed","conclusion":"success"}]}' >"$tmp/runs"
-  echo '{"jobs":[{"name":"test","conclusion":"success","steps":[{"name":"전체 시험","conclusion":"success"}]}]}' >"$tmp/jobs"
+  echo '{"tree":{"sha":"t1"}}' >"$tmp/commit"
+  echo '{"artifacts":[{"expired":false,"workflow_run":{"id":7,"repository_id":1,"head_repository_id":1}}]}' >"$tmp/artifacts"
+  echo '{"id":7,"path":".github/workflows/pr-check.yml","event":"pull_request","conclusion":"success"}' >"$tmp/run"
 }
 
 pass=0 fail=0
@@ -51,16 +43,16 @@ broken() {  # 이름, 응답 파일, sed 식
 }
 
 reset
-check '같은 트리를 전체 시험' true
-broken 'PR 없는 push' pulls 's/main1/other/'
-broken '포크 PR' pulls 's#owner/name#fork/name#'
-broken '트리가 다름' head 's/t1/t2/'
-broken '뒤처진 head' compare 's/ahead/diverged/'
-broken '검사 실패' runs 's/"success"/"failure"/'
-broken '초안의 가벼운 시험' jobs 's/전체 시험/바뀐 시험/'
-broken '시험 건너뜀' jobs 's/"success"}]}]}/"skipped"}]}]}/'
+check '같은 트리의 증거' true
+broken '트리가 다름' commit 's/t1/t2/'
+broken '증거 없음' artifacts 's/\[.*\]/[]/'
+broken '만료된 증거' artifacts 's/false/true/'
+broken '포크 실행' artifacts 's/"head_repository_id":1/"head_repository_id":2/'
+broken '다른 워크플로' run 's/pr-check.yml/other.yml/'
+broken 'PR 아닌 실행' run 's/pull_request/push/'
+broken '실패한 실행' run 's/success/failure/'
 reset
-rm "$tmp/runs"
+rm "$tmp/run"
 check '조회 실패' false
 
 echo "tested.sh 시험: 통과 $pass, 실패 $fail"
