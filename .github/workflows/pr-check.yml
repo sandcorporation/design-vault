@@ -114,7 +114,7 @@ jobs:
           echo "TEST_DB_TEMPLATE=design_vault_template" >>"$GITHUB_ENV"
       - name: 전체 시험
         if: env.TESTS == 'all'
-        run: make test PYTEST_ARGS="--assert=plain --random-order --durations=10 --junitxml=junit.xml"
+        run: bash scripts/ci/measure.sh
       - name: 바뀐 시험(초안 PR)
         if: env.TESTS != 'all' && env.TESTS != 'none'
         run: |

@@ -1,5 +1,6 @@
 """진짜 브라우저(설치된 Chrome)로 보는 화면 — CSP 아래에서 화면이 움직이고 예시가 갇혀 있는지."""
 
+import os
 from collections.abc import Generator
 from pathlib import Path
 
@@ -51,14 +52,16 @@ def page(
     # 시험은 바깥에 나가지 않는다.
     context.route(lambda url: not url.startswith(live_server.url), lambda route: route.abort())
     # DOM 스냅숏은 sandbox 예시 안에 스크립트를 넣으려다 콘솔 오류를 낸다 — 화면 사진만 남긴다.
-    context.tracing.start(screenshots=True)
+    if not os.environ.get("M_NO_TRACE"):
+        context.tracing.start(screenshots=True)
     opened = context.new_page()
     opened.set_default_timeout(2_500)
     yield opened
     # 추적 파일은 실패한 시험만 남긴다.
     failed = request.node.stash.get(call_failed_key, False)
     trace = Path("test-results") / f"{request.node.name}.zip" if failed else None
-    context.tracing.stop(path=trace)
+    if not os.environ.get("M_NO_TRACE"):
+        context.tracing.stop(path=trace)
     context.close()
 
 
