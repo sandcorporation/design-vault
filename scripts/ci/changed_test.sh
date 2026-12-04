@@ -20,7 +20,7 @@ base=$(git rev-parse HEAD)
 pass=0 fail=0
 check() {  # 이름, 기대 출력
   local name="$1" want="docs_only=$2" got
-  got="$(bash "$changed" "$base" HEAD)"
+  got="$(bash "$changed" "$base" HEAD | grep '^docs_only=')"
   if [ "$got" = "$want" ]; then
     pass=$((pass + 1))
   else
@@ -55,6 +55,34 @@ mkdir docs
 git mv vault/app.py docs/app.py
 git commit -q -m move
 check '코드를 docs/ 로 옮김' false
+
+# 초안 PR 이 돌릴 시험
+light() {  # 이름, 기대, 바꿀 파일...
+  local name="$1" want="tests=$2" file got; shift 2
+  git checkout -q --detach "$base"
+  for file in "$@"; do
+    mkdir -p "$(dirname "$file")"
+    echo changed >>"$file"
+  done
+  git add -A
+  git commit -q -m "$name"
+  got="$(bash "$changed" "$base" HEAD | grep '^tests=')"
+  if [ "$got" = "$want" ]; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1))
+    echo "실패: $name ($got, 기대 $want)"
+  fi
+}
+light '문서만' none README.md
+light 'CI 만' none .github/workflows/pr-check.yml scripts/ci/x.sh
+light '시험 파일' tests/test_a.py tests/test_a.py
+light '시험이 읽는 문서' 'tests/test_body_limit.py tests/test_deploy.py' docs/operations.md
+light '짝 시험이 있는 모듈' tests/test_claims.py vault/claims.py tests/test_claims.py
+light '짝 없는 모듈' all vault/app.py tests/test_a.py
+light '공용 시험 도우미' all tests/conftest.py
+light '의존성' all uv.lock
+light '이상한 이름' all 'tests/test_a b.py'
 
 # base 가 앞서 나가도 PR 이 바꾼 것만 본다.
 git checkout -q --detach "$base"

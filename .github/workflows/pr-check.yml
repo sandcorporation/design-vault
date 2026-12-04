@@ -3,6 +3,7 @@ name: pr-check
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
 
 permissions:
@@ -14,15 +15,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 문서만 바뀐 PR 인가. PR 이 아니면(release 의 workflow_call 은 event_name 이 push) 늘 false — 전체.
+  # 무엇을 돌릴지 고른다. 문서만 바뀐 PR 은 건너뛰고, 초안 PR 은 바뀐 부분의 시험만.
+  # main(release 의 workflow_call, event_name 은 push)은 PR 검사가 같은 내용을 이미 통과했으면 건너뛴다.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
-      docs_only: ${{ steps.changed.outputs.docs_only || 'false' }}
+      skip: ${{ steps.changed.outputs.docs_only == 'true' || steps.tested.outputs.tested == 'true' }}
+      tests: ${{ github.event.pull_request.draft && steps.changed.outputs.tests || 'all' }}
     steps:
       - uses: actions/checkout@v5
-        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0 # base…head 를 보려면 이력이 있어야 한다
       - id: changed
@@ -33,12 +39,22 @@ jobs:
         run: |
           bash scripts/ci/changed.sh "$BASE" "$HEAD" >>"$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
+      - id: tested
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: bash scripts/ci/tested.sh "$SHA" | tee -a "$GITHUB_OUTPUT"
 
   lint:
     needs: plan
-    if: needs.plan.outputs.docs_only != 'true'
+    if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write # 실패 때 실행 취소
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -47,34 +63,74 @@ jobs:
       - run: make lint typecheck
       - run: bash scripts/ci/promote_test.sh
       - run: bash scripts/ci/changed_test.sh
+      - run: bash scripts/ci/tested_test.sh
+      # PR 에서만: 나머지 잡을 기다리지 않고 멈춘다. 포크 PR 은 토큰이 읽기 전용이라 끝까지 돈다.
+      - name: 실패면 실행 취소
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
 
   test:
     needs: plan
-    if: needs.plan.outputs.docs_only != 'true'
+    if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    services:
-      db:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_USER: design_vault
-          POSTGRES_PASSWORD: local-only
-          POSTGRES_DB: design_vault
-        ports:
-          - 45432:5432
-        options: >-
-          --health-cmd "pg_isready -U design_vault -d design_vault"
-          --health-interval 2s --health-timeout 3s --health-retries 30
+    permissions:
+      contents: read
+      actions: write # 실패 때 실행 취소
     env:
       TEST_CPU_LIMIT: "1.5"
+      # make 를 거치지 않는 「바뀐 시험」도 같은 DB 로 붙는다.
+      DB_PORT: "45432"
+      DB_PASSWORD: local-only
+      TESTS: ${{ needs.plan.outputs.tests }}
     steps:
+      # 서비스 컨테이너는 서버 설정(-c)을 못 받는다. 첫 단계에서 백그라운드로 띄워 설치와 겹친다.
+      # 시험 DB 는 디스크에 쓰지 않는다(18 이미지의 자료 폴더는 /var/lib/postgresql 아래).
+      - name: DB 띄우기(백그라운드)
+        if: env.TESTS != 'none'
+        run: |
+          (docker run -d --name ci-db --tmpfs /var/lib/postgresql -p 45432:5432 \
+            -e POSTGRES_USER=design_vault -e POSTGRES_PASSWORD=local-only -e POSTGRES_DB=design_vault \
+            postgres:18-alpine \
+            -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c jit=off \
+            >"$RUNNER_TEMP/ci-db.log" 2>&1 &)
       - uses: actions/checkout@v5
+        if: env.TESTS != 'none'
       - uses: astral-sh/setup-uv@v7
+        if: env.TESTS != 'none'
         with:
           enable-cache: true
-      - run: make test
+      # 초기화 중의 임시 서버는 TCP 를 열지 않는다 — TCP 가 열리면 본 서버다.
+      - name: DB 기다리기와 설정 확인
+        if: env.TESTS != 'none'
+        run: |
+          ready() { docker exec ci-db pg_isready -q -h 127.0.0.1 -U design_vault -d design_vault 2>/dev/null; }
+          timeout 60 bash -c "$(declare -f ready); until ready; do sleep 0.2; done" ||
+            { cat "$RUNNER_TEMP/ci-db.log"; docker logs --tail 20 ci-db; exit 1; }
+          docker exec ci-db psql -U design_vault -d design_vault -At \
+            -c "select name || '=' || setting from pg_settings where name in
+                ('data_directory', 'fsync', 'synchronous_commit', 'full_page_writes', 'jit') order by name"
+          docker exec ci-db sh -c 'df -PT "$PGDATA"'
+      # 단계 이름 「전체 시험」은 scripts/ci/tested.sh 가 읽는다.
+      - name: 전체 시험
+        if: env.TESTS == 'all'
+        run: make test
+      - name: 바뀐 시험(초안 PR)
+        if: env.TESTS != 'all' && env.TESTS != 'none'
+        run: |
+          read -ra files <<<"$TESTS"
+          uv run --locked pytest -q "${files[@]}"
+      - name: 실패면 실행 취소
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
 
-  # 필수 검사로 걸 이름. 문서만이면 앞 잡을 건너뛰어도 초록, 아니면 모두 success 여야 초록.
+  # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:
     needs: [plan, lint, test]
     if: always()
@@ -83,10 +139,10 @@ jobs:
     steps:
       - env:
           PLAN: ${{ needs.plan.result }}
-          DOCS_ONLY: ${{ needs.plan.outputs.docs_only }}
+          SKIP: ${{ needs.plan.outputs.skip }}
           LINT: ${{ needs.lint.result }}
           TEST: ${{ needs.test.result }}
         run: |
-          echo "plan=$PLAN docs_only=$DOCS_ONLY lint=$LINT test=$TEST"
+          echo "plan=$PLAN skip=$SKIP lint=$LINT test=$TEST"
           [ "$PLAN" = success ] || exit 1
-          [ "$DOCS_ONLY" = true ] || { [ "$LINT" = success ] && [ "$TEST" = success ]; }
+          [ "$SKIP" = true ] || { [ "$LINT" = success ] && [ "$TEST" = success ]; }
