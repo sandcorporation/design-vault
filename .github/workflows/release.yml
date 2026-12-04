@@ -1,4 +1,4 @@
-# main push → 검사 ∥ 이미지 → production 승격. production 브랜치 머리 = 운영 버전.
+# main push → 검사(PR 검사가 같은 내용을 통과했으면 건너뜀) ∥ 이미지 → production 승격. production 브랜치 머리 = 운영 버전.
 # production 은 fast-forward 로만 앞으로 간다(scripts/ci/promote.sh). 배포는 production push 로만 돈다.
 name: release
 
@@ -15,8 +15,11 @@ concurrency:
 jobs:
   check:
     uses: ./.github/workflows/pr-check.yml
+    # pr-check.yml 의 잡이 요청하는 만큼. 실행 취소 단계는 PR 에서만 돈다.
     permissions:
       contents: read
+      actions: write
+      pull-requests: read
 
   image:
     runs-on: ubuntu-latest
@@ -46,6 +49,8 @@ jobs:
 
   promote:
     needs: [check, image]
+    # 검사 안에서 건너뛴 잡이 있어도 승격이 같이 건너뛰어지지 않게 결과를 직접 본다.
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.image.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
