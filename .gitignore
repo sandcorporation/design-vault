@@ -7,3 +7,6 @@ var/
 node_modules/
 *.junit.xml
 .pr-body.md
+test-results/
+junit.xml
+.ci-cache/

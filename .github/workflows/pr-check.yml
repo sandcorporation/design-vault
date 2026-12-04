@@ -18,16 +18,20 @@ jobs:
   # 무엇을 돌릴지 고른다. 문서만 바뀐 PR 은 건너뛰고, 초안 PR 은 바뀐 부분의 시험만.
   # main(release 의 workflow_call, event_name 은 push)은 PR 검사가 같은 내용을 이미 통과했으면 건너뛴다.
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 3
     permissions:
       contents: read
       actions: read
-      pull-requests: read
     outputs:
       skip: ${{ steps.changed.outputs.docs_only == 'true' || steps.tested.outputs.tested == 'true' }}
       tests: ${{ github.event.pull_request.draft && steps.changed.outputs.tests || 'all' }}
     steps:
+      - name: exp/ 갈래 막기
+        if: startsWith(github.head_ref, 'exp/')
+        run: |
+          echo "::error::exp/ 갈래는 실험용이라 병합하지 않는다 — 들이기로 정했으면 평소 갈래에서 PR 을 다시 낸다"
+          exit 1
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # base…head 를 보려면 이력이 있어야 한다
@@ -47,39 +51,33 @@ jobs:
           SHA: ${{ github.sha }}
         run: bash scripts/ci/tested.sh "$SHA" | tee -a "$GITHUB_OUTPUT"
 
+  # 캐시는 여기서 복원만 한다. 저장은 main 의 release.yml(cache 잡)만.
   lint:
     needs: plan
     if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    permissions:
-      contents: read
-      actions: write # 실패 때 실행 취소
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-      - run: make lint typecheck
+          save-cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: .mypy_cache
+          key: mypy-${{ hashFiles('uv.lock') }}-${{ github.event.pull_request.base.sha || github.sha }}
+          restore-keys: mypy-${{ hashFiles('uv.lock') }}-
+      - run: make lint ci-lint typecheck
       - run: bash scripts/ci/promote_test.sh
       - run: bash scripts/ci/changed_test.sh
       - run: bash scripts/ci/tested_test.sh
-      # PR 에서만: 나머지 잡을 기다리지 않고 멈춘다. 포크 PR 은 토큰이 읽기 전용이라 끝까지 돈다.
-      - name: 실패면 실행 취소
-        if: failure() && github.event_name == 'pull_request'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
 
   test:
     needs: plan
     if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    permissions:
-      contents: read
-      actions: write # 실패 때 실행 취소
     env:
       TEST_CPU_LIMIT: "1.5"
       # make 를 거치지 않는 「바뀐 시험」도 같은 DB 로 붙는다.
@@ -87,48 +85,80 @@ jobs:
       DB_PASSWORD: local-only
       TESTS: ${{ needs.plan.outputs.tests }}
     steps:
-      # 서비스 컨테이너는 서버 설정(-c)을 못 받는다. 첫 단계에서 백그라운드로 띄워 설치와 겹친다.
-      # 시험 DB 는 디스크에 쓰지 않는다(18 이미지의 자료 폴더는 /var/lib/postgresql 아래).
-      - name: DB 띄우기(백그라운드)
-        if: env.TESTS != 'none'
-        run: |
-          (docker run -d --name ci-db --tmpfs /var/lib/postgresql -p 45432:5432 \
-            -e POSTGRES_USER=design_vault -e POSTGRES_PASSWORD=local-only -e POSTGRES_DB=design_vault \
-            postgres:18-alpine \
-            -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c jit=off \
-            >"$RUNNER_TEMP/ci-db.log" 2>&1 &)
+      # 첫 단계에서 DB 를 띄워 설치와 겹친다. 스크립트가 필요해 체크아웃이 먼저다.
       - uses: actions/checkout@v5
         if: env.TESTS != 'none'
+      - name: DB 띄우기(백그라운드)와 시험 마감
+        if: env.TESTS != 'none'
+        run: |
+          echo "TEST_DEADLINE=$(($(date +%s) + 150))" >>"$GITHUB_ENV" # 잡 한도 3분보다 앞
+          bash scripts/ci/db.sh start
       - uses: astral-sh/setup-uv@v7
         if: env.TESTS != 'none'
         with:
           enable-cache: true
-      # 초기화 중의 임시 서버는 TCP 를 열지 않는다 — TCP 가 열리면 본 서버다.
+          save-cache: false
+      - id: pgtpl
+        if: env.TESTS != 'none'
+        uses: actions/cache/restore@v6
+        with:
+          path: .ci-cache/pgtpl.sql
+          key: pgtpl-${{ hashFiles('uv.lock', 'vault/migrations/**', 'vault/models.py', 'config/settings.py', 'tests/settings.py') }}
       - name: DB 기다리기와 설정 확인
         if: env.TESTS != 'none'
+        run: bash scripts/ci/db.sh wait
+      - name: 템플릿 DB 되살리기
+        if: env.TESTS != 'none' && steps.pgtpl.outputs.cache-hit == 'true'
         run: |
-          ready() { docker exec ci-db pg_isready -q -h 127.0.0.1 -U design_vault -d design_vault 2>/dev/null; }
-          timeout 60 bash -c "$(declare -f ready); until ready; do sleep 0.2; done" ||
-            { cat "$RUNNER_TEMP/ci-db.log"; docker logs --tail 20 ci-db; exit 1; }
-          docker exec ci-db psql -U design_vault -d design_vault -At \
-            -c "select name || '=' || setting from pg_settings where name in
-                ('data_directory', 'fsync', 'synchronous_commit', 'full_page_writes', 'jit') order by name"
-          docker exec ci-db sh -c 'df -PT "$PGDATA"'
-      # 단계 이름 「전체 시험」은 scripts/ci/tested.sh 가 읽는다.
+          bash scripts/ci/db.sh restore .ci-cache/pgtpl.sql
+          echo "TEST_DB_TEMPLATE=design_vault_template" >>"$GITHUB_ENV"
       - name: 전체 시험
         if: env.TESTS == 'all'
-        run: make test
+        run: make test PYTEST_ARGS="--assert=plain --random-order --durations=10 --junitxml=junit.xml"
       - name: 바뀐 시험(초안 PR)
         if: env.TESTS != 'all' && env.TESTS != 'none'
         run: |
           read -ra files <<<"$TESTS"
-          uv run --locked pytest -q "${files[@]}"
-      - name: 실패면 실행 취소
-        if: failure() && github.event_name == 'pull_request'
-        continue-on-error: true
-        env:
+          uv run --locked pytest -q --assert=plain --junitxml=junit.xml "${files[@]}"
+      - name: 느린 시험 요약
+        if: always() && env.TESTS != 'none'
+        run: python3 scripts/ci/junit_report.py junit.xml | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 실패 자료 올리기
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-failure
+          path: |
+            junit.xml
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # 실패하면 나머지 잡을 기다리지 않고 실행을 취소한다(PR 에서만). 잡 안 단계에서 취소하면 실패한 잡 자신이
+  # cancelled 로 닫히므로 뒤따르는 잡으로 둔다. 포크 PR 은 토큰이 읽기 전용이라 끝까지 돈다.
+  cancel-on-fail-lint:
+    needs: lint
+    if: always() && needs.lint.result == 'failure' && github.event_name == 'pull_request'
+    runs-on: ubuntu-slim
+    timeout-minutes: 1
+    permissions:
+      actions: write
+    steps:
+      - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
+        run: gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" || echo "::warning::실행을 취소하지 못했다"
+
+  cancel-on-fail-test:
+    needs: test
+    if: always() && needs.test.result == 'failure' && github.event_name == 'pull_request'
+    runs-on: ubuntu-slim
+    timeout-minutes: 1
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" || echo "::warning::실행을 취소하지 못했다"
 
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:
@@ -137,7 +167,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - env:
+      # always() — 기본 success() 로 건너뛰면 취소된 실행에서 이 잡이 초록이 된다.
+      - name: 판정
+        if: always()
+        env:
           PLAN: ${{ needs.plan.result }}
           SKIP: ${{ needs.plan.outputs.skip }}
           LINT: ${{ needs.lint.result }}
@@ -146,3 +179,23 @@ jobs:
           echo "plan=$PLAN skip=$SKIP lint=$LINT test=$TEST"
           [ "$PLAN" = success ] || exit 1
           [ "$SKIP" = true ] || { [ "$LINT" = success ] && [ "$TEST" = success ]; }
+      # 통과 증거: lint·전체 시험이 통과한 PR 실행만, 시험한 병합 커밋의 트리를 이름에 남긴다
+      # (scripts/ci/tested.sh 가 읽는다).
+      - id: full
+        if: >-
+          github.event_name == 'pull_request' && needs.plan.outputs.tests == 'all'
+          && needs.lint.result == 'success' && needs.test.result == 'success'
+        uses: actions/checkout@v5
+      - id: tree
+        if: steps.full.outcome == 'success'
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >>"$GITHUB_OUTPUT"
+          echo "$tree" >"$RUNNER_TEMP/pr-check-passed"
+      - if: steps.full.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-check-passed-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/pr-check-passed
+          retention-days: 30
+          overwrite: true

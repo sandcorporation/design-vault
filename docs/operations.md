@@ -78,9 +78,9 @@ python manage.py kit_clients federated list
 
 main → `release`(검사 ∥ 이미지) → `production` → 배포.
 
-PR 검사는 초안이면 lint·타입·바뀐 부분의 시험만(`scripts/ci/changed.sh`), 초안을 풀면 전체를 돌린다. PR 에서 `lint`·`test` 중 하나가 실패하면 실행을 취소한다. `release` 의 검사는 병합 커밋의 트리가 전체 시험을 통과한 PR head 와 같으면 건너뛴다(`scripts/ci/tested.sh`, 판정이 안 되면 돌린다).
+PR 검사는 초안이면 lint·타입·바뀐 부분의 시험만(`scripts/ci/changed.sh`), 초안을 풀면 전체를 돌린다. PR 에서 `lint`·`test` 중 하나가 실패하면 실행을 취소한다. 실패한 시험 잡은 junit·브라우저 추적을 `test-failure` artifact 로 7일 남긴다. `exp/` 갈래의 PR 은 검사에서 실패시킨다. `release` 의 검사는 병합 커밋의 트리가 PR 검사를 통과한 트리와 같으면 건너뛴다(통과 증거 artifact, `scripts/ci/tested.sh` — 판정이 안 되면 돌린다). 캐시(uv·mypy·템플릿 DB)는 `release` 의 `cache` 잡만 저장한다.
 
-`main` 에 병합되면 Actions `release` 가 검사를 돌리고 이미지를 ghcr 에 올린 뒤, 둘 다 통과하면 그 커밋을 `production` 브랜치로 fast-forward push 한다(`scripts/ci/promote.sh`, 브랜치가 없으면 만든다). 갈라졌으면 실패하고, `production` 이 이미 더 새 커밋이면 건너뛴다.
+`main` 에 병합되면 Actions `release` 가 검사를 돌리고 이미지를 ghcr 에 올린 뒤(이미지 입력이 앞 판과 같으면 다시 굽지 않고 태그만 단다 — 베이스 이미지 갱신은 입력이 바뀌는 병합에서 들어온다), 둘 다 통과하면 그 커밋을 `production` 브랜치로 fast-forward push 한다(`scripts/ci/promote.sh`, 브랜치가 없으면 만든다). 갈라졌으면 실패하고, `production` 이 이미 더 새 커밋이면 건너뛴다.
 
 배포 잡은 `production` push 로만 돌게 설정한다(브랜치 지정 `*/production`). `Jenkinsfile` 은 공용 라이브러리의 `sandcorpDeploy` 를 부른다. 라이브러리가 그 커밋 SHA 태그의 이미지를 확인한 뒤 `deploy/deploy.sh` 를 돌리고, 결과를 배포 커밋의 상태 `sandcorp/deploy` 로 남긴다. 실패하면 병합된 PR 에 로그 끝부분이 댓글로 달린다.
 
