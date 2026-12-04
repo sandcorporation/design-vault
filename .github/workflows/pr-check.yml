@@ -82,6 +82,9 @@ jobs:
       actions: write # 실패 때 실행 취소
     env:
       TEST_CPU_LIMIT: "1.5"
+      # make 를 거치지 않는 「바뀐 시험」도 같은 DB 로 붙는다.
+      DB_PORT: "45432"
+      DB_PASSWORD: local-only
       TESTS: ${{ needs.plan.outputs.tests }}
     steps:
       # 서비스 컨테이너는 서버 설정(-c)을 못 받는다. 첫 단계에서 백그라운드로 띄워 설치와 겹친다.
