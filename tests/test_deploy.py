@@ -106,3 +106,10 @@ def test_outside_images_are_pinned_by_digest() -> None:
     for image in dockerfile + compose + ci_db:
         assert re.search(r":[\w.-]+@sha256:[0-9a-f]{64}$", image), image
     assert compose == ci_db  # 로컬과 CI 의 DB 가 같다
+
+
+def test_template_cache_is_saved_under_the_looked_up_key() -> None:
+    """저장 때 키를 다시 계산하면 migrate 의 부산물이 섞여 PR 검사가 캐시를 못 찾는다."""
+    workflow = (settings.BASE_DIR / ".github/workflows/release.yml").read_text()
+    saved = re.search(r"cache/save@v\d+\s+with:\s+path: \.ci-cache/pgtpl\.sql\s+key: (.+)", workflow)
+    assert saved and saved[1] == "${{ steps.pgtpl.outputs.cache-primary-key }}"

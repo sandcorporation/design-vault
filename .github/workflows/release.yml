@@ -60,11 +60,12 @@ jobs:
           bash scripts/ci/db.sh wait
           uv run --locked python manage.py migrate --noinput --settings=tests.settings
           bash scripts/ci/db.sh dump .ci-cache/pgtpl.sql
+      # 키를 여기서 다시 계산하지 않는다 — migrate 가 만든 __pycache__ 가 해시에 섞여 조회 키와 달라진다.
       - if: steps.pgtpl.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: .ci-cache/pgtpl.sql
-          key: pgtpl-${{ hashFiles('uv.lock', 'vault/migrations/**', 'vault/models.py', 'config/settings.py', 'tests/settings.py') }}
+          key: ${{ steps.pgtpl.outputs.cache-primary-key }}
 
   # 같은 입력의 이미지가 이미 있으면 굽지 않고 태그만 단다.
   image-plan:
