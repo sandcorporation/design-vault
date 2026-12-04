@@ -92,4 +92,4 @@ Jenkins 설정의 `DEPLOY_AGENT`(전역 또는 폴더 환경 변수)·`DEPLOY_DI
 
 ### 베이스 이미지
 
-`Dockerfile`·`compose.yaml`·`scripts/ci/db.sh` 의 바깥 이미지는 `이름:태그@sha256:…` 로 고정한다. 보안 갱신이 필요하거나 한 달에 한 번, `docker buildx imagetools inspect <이름:태그>` 의 목록 digest(amd64·arm64 포함)로 올리는 PR 을 낸다. postgres 는 `compose.yaml` 과 `db.sh` 를 함께 올린다.
+`Dockerfile`·`compose.yaml`·`scripts/ci/db.sh` 의 바깥 이미지는 `이름:태그@sha256:…` 로 고정한다. 보안 갱신이 필요하거나 한 달에 한 번, `docker buildx imagetools inspect <이름:태그>` 의 목록 digest(amd64·arm64 포함)로 올리는 PR 을 낸다. postgres 는 `compose.yaml` 과 `db.sh` 를 함께 올린다. `release.yml` 의 buildkit 이미지와, SHA 로 고정한 Actions(`uses: …@<sha> # 판`)도 같은 주기로 올린다.

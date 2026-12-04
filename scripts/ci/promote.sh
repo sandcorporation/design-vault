@@ -6,7 +6,7 @@
 # production은 앞으로만 간다(ruleset이 강제 push·삭제를 막는다). 되돌리기는 main에 revert PR — docs/operations.md
 #
 # 환경변수: PROMOTE_BRANCH(기본 production), MAIN_BRANCH(기본 main), PROMOTE_REMOTE(기본 origin).
-# push 자격은 actions/checkout이 남긴 GITHUB_TOKEN(승격 잡만 contents: write)이다. 이 스크립트는 토큰을 읽지 않는다.
+# push 자격은 승격 단계의 `gh auth setup-git`(GITHUB_TOKEN, 승격 잡만 contents: write)이다. 이 스크립트는 토큰을 읽지 않는다.
 # 시험: scripts/ci/promote_test.sh
 set -euo pipefail
 

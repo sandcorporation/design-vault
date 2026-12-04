@@ -32,7 +32,11 @@ def browser() -> Generator[Browser]:
         # 동기 API 는 같은 스레드에 이벤트 루프를 둔다. 시험의 ORM 호출을 허락한다.
         patch.setenv("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
         with sync_playwright() as playwright:
-            chrome = playwright.chromium.launch(channel="chrome")
+            chrome = playwright.chromium.launch(
+                channel="chrome",
+                # 시험은 바깥에 나가지 않는다 — 브라우저 스스로의 요청도 이름을 못 푼다.
+                args=["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"],
+            )
             yield chrome
             chrome.close()
 
