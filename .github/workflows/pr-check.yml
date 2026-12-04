@@ -32,8 +32,9 @@ jobs:
         run: |
           echo "::error::exp/ 갈래는 실험용이라 병합하지 않는다 — 들이기로 정했으면 평소 갈래에서 PR 을 다시 낸다"
           exit 1
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0 # base…head 를 보려면 이력이 있어야 한다
       - id: changed
         if: github.event_name == 'pull_request'
@@ -58,12 +59,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           enable-cache: true
           save-cache: false
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mypy_cache
           key: mypy-${{ hashFiles('uv.lock') }}-${{ github.event.pull_request.base.sha || github.sha }}
@@ -85,22 +88,26 @@ jobs:
       DB_PASSWORD: local-only
       TESTS: ${{ needs.plan.outputs.tests }}
     steps:
-      # 첫 단계에서 DB 를 띄워 설치와 겹친다. 스크립트가 필요해 체크아웃이 먼저다.
-      - uses: actions/checkout@v5
+      # 첫 단계에서 DB 와 Chrome 을 띄워 설치와 겹친다. 스크립트가 필요해 체크아웃이 먼저다.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: env.TESTS != 'none'
-      - name: DB 띄우기(백그라운드)와 시험 마감
+        with:
+          persist-credentials: false
+      - name: DB·Chrome 띄우기(백그라운드)와 시험 마감
         if: env.TESTS != 'none'
         run: |
           echo "TEST_DEADLINE=$(($(date +%s) + 150))" >>"$GITHUB_ENV" # 잡 한도 3분보다 앞
           bash scripts/ci/db.sh start
-      - uses: astral-sh/setup-uv@v7
+          # 새 러너의 첫 Chrome 기동(약 10초)을 브라우저 시험이 혼자 내지 않게 미리 띄운다.
+          (timeout 40 google-chrome --headless=new --disable-gpu --dump-dom about:blank >/dev/null 2>&1 &)
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         if: env.TESTS != 'none'
         with:
           enable-cache: true
           save-cache: false
       - id: pgtpl
         if: env.TESTS != 'none'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci-cache/pgtpl.sql
           key: pgtpl-${{ hashFiles('uv.lock', 'vault/migrations/**', 'vault/models.py', 'config/settings.py', 'tests/settings.py') }}
@@ -125,7 +132,7 @@ jobs:
         run: python3 scripts/ci/junit_report.py junit.xml | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 실패 자료 올리기
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-failure
           path: |
@@ -185,7 +192,9 @@ jobs:
         if: >-
           github.event_name == 'pull_request' && needs.plan.outputs.tests == 'all'
           && needs.lint.result == 'success' && needs.test.result == 'success'
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - id: tree
         if: steps.full.outcome == 'success'
         run: |
@@ -193,7 +202,7 @@ jobs:
           echo "tree=$tree" >>"$GITHUB_OUTPUT"
           echo "$tree" >"$RUNNER_TEMP/pr-check-passed"
       - if: steps.full.outcome == 'success'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-check-passed-${{ steps.tree.outputs.tree }}
           path: ${{ runner.temp }}/pr-check-passed

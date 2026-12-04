@@ -92,3 +92,39 @@ def test_deploy_script(tmp_path: Path, failing: str, code: int, calls: int) -> N
     lines = log.read_text().splitlines()
     assert len(lines) == calls
     assert all(line.startswith(f"{tmp_path}|unset|unset|compose ") for line in lines)
+
+
+def _images(name: str, pattern: str) -> list[str]:
+    return re.findall(pattern, (settings.BASE_DIR / name).read_text(), flags=re.M)
+
+
+def test_outside_images_are_pinned_by_digest() -> None:
+    dockerfile = _images("Dockerfile", r"^(?:FROM|COPY --from=)\s*(\S*[:/]\S*)")
+    compose = _images("compose.yaml", r"^\s*image:\s*(\S+)")
+    ci_db = _images("scripts/ci/db.sh", r"^image=(\S+)")
+    assert (len(dockerfile), len(compose), len(ci_db)) == (3, 1, 1)
+    for image in dockerfile + compose + ci_db:
+        assert re.search(r":[\w.-]+@sha256:[0-9a-f]{64}$", image), image
+    assert compose == ci_db  # 로컬과 CI 의 DB 가 같다
+    buildkit = _images(".github/workflows/release.yml", r"driver-opts: image=(\S+)")
+    assert buildkit
+    for image in buildkit:
+        assert re.search(r":[\w.-]+@sha256:[0-9a-f]{64}$", image), image
+
+
+def test_template_cache_is_saved_under_the_looked_up_key() -> None:
+    """저장 때 키를 다시 계산하면 migrate 의 부산물이 섞여 PR 검사가 캐시를 못 찾는다."""
+    workflow = (settings.BASE_DIR / ".github/workflows/release.yml").read_text()
+    pattern = r"cache/save@\S+(?: #.*)?\s+with:\s+path: \.ci-cache/pgtpl\.sql\s+key: (.+)"
+    saved = re.search(pattern, workflow)
+    assert saved and saved[1] == "${{ steps.pgtpl.outputs.cache-primary-key }}"
+
+
+def test_workflows_pin_actions_and_drop_checkout_credentials() -> None:
+    for path in sorted((settings.BASE_DIR / ".github" / "workflows").glob("*.yml")):
+        text = path.read_text()
+        used = re.findall(r"^\s*(?:- )?uses: (\S+)", text, flags=re.M)
+        for ref in used:
+            assert ref.startswith("./") or re.search(r"@[0-9a-f]{40}$", ref), f"{path.name}: {ref}"
+        checkouts = sum(ref.startswith("actions/checkout@") for ref in used)
+        assert text.count("persist-credentials: false") == checkouts, path.name
