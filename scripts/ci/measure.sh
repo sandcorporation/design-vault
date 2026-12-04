@@ -10,6 +10,10 @@ bash scripts/ci/db.sh restore .ci-cache/m.sql
 export TEST_DB_TEMPLATE=design_vault_template
 echo "M template $(echo "$(now) - $t" | bc)"
 uv run --locked pytest -q --assert=plain --collect-only >/dev/null # pyc 데우기
+t=$(now)
+out=$(uv run --locked pytest -q --assert=plain --durations=0 tests/test_browser.py 2>&1) || true # 첫 Chrome 기동 데우기
+echo "M cold-browser wall=$(echo "$(now) - $t" | bc) :: $(tail -1 <<<"$out")"
+grep -E 's (setup|call|teardown) ' <<<"$out" | head -4 | sed 's/^/M   cold /'
 
 run() { # 이름, pytest 인자…
   local name=$1 t out
@@ -22,7 +26,7 @@ run() { # 이름, pytest 인자…
       END{for(k in sum) print "M   phase", k, sum[k]; for(k in f) if (f[k]>0.8) print "M   file", k, f[k]}' <<<"$out"
   fi
 }
-for i in 1 2 3; do
+for i in 1 2; do
   run "browser trace=on#$i" tests/test_browser.py --durations=0
   M_NO_TRACE=1 run "browser trace=off#$i" tests/test_browser.py --durations=0
 done
