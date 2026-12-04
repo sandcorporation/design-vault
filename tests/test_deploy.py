@@ -92,3 +92,17 @@ def test_deploy_script(tmp_path: Path, failing: str, code: int, calls: int) -> N
     lines = log.read_text().splitlines()
     assert len(lines) == calls
     assert all(line.startswith(f"{tmp_path}|unset|unset|compose ") for line in lines)
+
+
+def _images(name: str, pattern: str) -> list[str]:
+    return re.findall(pattern, (settings.BASE_DIR / name).read_text(), flags=re.M)
+
+
+def test_outside_images_are_pinned_by_digest() -> None:
+    dockerfile = _images("Dockerfile", r"^(?:FROM|COPY --from=)\s*(\S*[:/]\S*)")
+    compose = _images("compose.yaml", r"^\s*image:\s*(\S+)")
+    ci_db = _images("scripts/ci/db.sh", r"^image=(\S+)")
+    assert (len(dockerfile), len(compose), len(ci_db)) == (3, 1, 1)
+    for image in dockerfile + compose + ci_db:
+        assert re.search(r":[\w.-]+@sha256:[0-9a-f]{64}$", image), image
+    assert compose == ci_db  # 로컬과 CI 의 DB 가 같다
