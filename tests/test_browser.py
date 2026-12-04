@@ -5,8 +5,10 @@ from pathlib import Path
 
 import pytest
 from django.conf import settings
+from django.db import connections
 from django.test import Client
 from playwright.sync_api import Browser, Page, expect, sync_playwright
+from pytest_django import DjangoDbBlocker
 from pytest_django.live_server_helper import LiveServer
 
 from conftest import call_failed_key
@@ -26,7 +28,9 @@ HOSTILE = (
 
 
 @pytest.fixture(scope="module")
-def browser() -> Generator[Browser]:
+def browser(django_db_setup: None, django_db_blocker: DjangoDbBlocker) -> Generator[Browser]:
+    # Playwright 동기 API 는 이 스레드에 이벤트 루프를 두고, 루프 안팎의 Django 연결은 서로 다른
+    # 객체다. 시험 DB 는 루프 전에 만들고(지울 때 닫는 것이 바깥 연결), 안의 연결은 여기서 닫는다.
     with pytest.MonkeyPatch.context() as patch:
         # 동기 API 는 같은 스레드에 이벤트 루프를 둔다. 시험의 ORM 호출을 허락한다.
         patch.setenv("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
@@ -38,6 +42,8 @@ def browser() -> Generator[Browser]:
             )
             yield chrome
             chrome.close()
+            with django_db_blocker.unblock():
+                connections.close_all()
 
 
 @pytest.fixture
