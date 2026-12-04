@@ -68,7 +68,7 @@ jobs:
 
   # 같은 입력의 이미지가 이미 있으면 굽지 않고 태그만 단다.
   image-plan:
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest # docker CLI 가 필요하다
     timeout-minutes: 3
     permissions:
       contents: read
