@@ -120,6 +120,12 @@ jobs:
       - name: 전체 시험
         if: env.TESTS == 'all'
         run: bash scripts/ci/measure.sh
+      - name: 임시(#40) 템플릿 캐시 저장
+        if: steps.pgtpl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-cache/pgtpl.sql
+          key: ${{ steps.pgtpl.outputs.cache-primary-key }}
       - name: 바뀐 시험(초안 PR)
         if: env.TESTS != 'all' && env.TESTS != 'none'
         run: |
