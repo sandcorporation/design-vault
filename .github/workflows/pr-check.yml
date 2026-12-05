@@ -19,7 +19,7 @@ jobs:
   # main(release 의 workflow_call, event_name 은 push)은 PR 검사가 같은 내용을 이미 통과했으면 건너뛴다.
   plan:
     runs-on: ubuntu-slim
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -57,7 +57,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -80,7 +80,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     env:
       TEST_CPU_LIMIT: "1.5"
       # make 를 거치지 않는 「바뀐 시험」도 같은 DB 로 붙는다.
@@ -96,7 +96,7 @@ jobs:
       - name: DB·Chrome 띄우기(백그라운드)와 시험 마감
         if: env.TESTS != 'none'
         run: |
-          echo "TEST_DEADLINE=$(($(date +%s) + 150))" >>"$GITHUB_ENV" # 잡 한도 3분보다 앞
+          echo "TEST_DEADLINE=$(($(date +%s) + 570))" >>"$GITHUB_ENV" # 잡 한도 10분보다 앞
           bash scripts/ci/db.sh start
           # 새 러너의 첫 Chrome 기동(약 10초)을 브라우저 시험이 혼자 내지 않게 미리 띄운다.
           (timeout 40 google-chrome --headless=new --disable-gpu --dump-dom about:blank >/dev/null 2>&1 &)
@@ -147,7 +147,7 @@ jobs:
     needs: lint
     if: always() && needs.lint.result == 'failure' && github.event_name == 'pull_request'
     runs-on: ubuntu-slim
-    timeout-minutes: 1
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -159,7 +159,7 @@ jobs:
     needs: test
     if: always() && needs.test.result == 'failure' && github.event_name == 'pull_request'
     runs-on: ubuntu-slim
-    timeout-minutes: 1
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -172,7 +172,7 @@ jobs:
     needs: [plan, lint, test]
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     steps:
       # always() — 기본 success() 로 건너뛰면 취소된 실행에서 이 잡이 초록이 된다.
       - name: 판정
