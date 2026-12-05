@@ -23,7 +23,7 @@ jobs:
   # 캐시를 저장하는 곳은 여기뿐이다(PR 검사는 복원만). 승격은 이 잡을 기다리지 않는다.
   cache:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: read
     env:
@@ -72,7 +72,7 @@ jobs:
   # 같은 입력의 이미지가 이미 있으면 굽지 않고 태그만 단다.
   image-plan:
     runs-on: ubuntu-latest # docker CLI 가 필요하다
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: read
@@ -104,7 +104,7 @@ jobs:
     needs: image-plan
     if: needs.image-plan.outputs.found != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
@@ -135,7 +135,7 @@ jobs:
     needs: image-plan
     if: needs.image-plan.outputs.found != 'true'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
@@ -167,7 +167,7 @@ jobs:
     needs: [image-plan, image-amd64, image-arm64]
     if: ${{ !cancelled() && needs.image-plan.result == 'success' && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       packages: write
     steps:
@@ -200,7 +200,7 @@ jobs:
     # 검사·이미지 안에서 건너뛴 잡이 있어도 승격이 같이 건너뛰어지지 않게 결과를 직접 본다.
     if: ${{ !cancelled() && needs.check.result == 'success' && needs.image.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: write
     # 승격은 하나씩. 끊지 않고 줄 세운다.

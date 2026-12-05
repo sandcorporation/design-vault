@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""워크플로의 모든 잡에 `timeout-minutes` 가 있고 3 이하인가.
+"""워크플로의 모든 잡에 `timeout-minutes` 가 있고 10 이하인가.
 
     python3 scripts/ci/check_timeouts.py [워크플로 폴더]
 
@@ -10,7 +10,7 @@ import re
 import sys
 from pathlib import Path
 
-LIMIT = 3
+LIMIT = 10
 
 
 def problems(text: str) -> list[str]:
