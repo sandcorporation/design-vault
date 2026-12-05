@@ -21,3 +21,8 @@
 - 키트에 있는 것을 앱에서 다시 짜지 않는다. 버그·빈 곳은 키트 저장소에 이슈를 낸다.
 - 보안 규칙(접근·입력 검사·claim fencing·업로드 검사)은 각각 한 함수에 두고 모든 입구가 그 함수를 거친다.
 - 화면에 자기 설명 문구를 넣지 않는다. 제목·라벨·값, 빈 상태·오류만.
+
+## git
+
+- 이슈·명세·브랜치·커밋·PR 규칙은 project-bootstrap references/6-git-conventions.md 를 따른다
+- 예외: staging 을 쓰지 않는다. PR 은 `main` 에 병합하고, Actions `release` 가 `production` 브랜치를 fast-forward 한다(main → release → production).
