@@ -1,10 +1,10 @@
 # design-vault
 
-비공개 디자인 저장소. Django + PostgreSQL + `sandcorp-kit`(`core`·`auth`·`mcp`·`audit`·`storage`·`jobs`).
+디자인 저장소. Django + PostgreSQL + `sandcorp-kit`(`core`·`auth`·`mcp`·`audit`·`storage`·`jobs`).
 
 ## 명령
 
-- `make check` — lint·typecheck·시험(PR 검사와 같은 묶음). `make db` 로 로컬 PostgreSQL 을 띄우고 `make down` 으로 내린다.
+- `make check` — lint·typecheck·시험 전체라 CI용이다(PR 검사와 같은 묶음). 로컬은 아래 파일 지정. `make db` 로 로컬 PostgreSQL 을 띄우고 `make down` 으로 내린다.
 - `uv run pytest -q tests/<파일>` — 바꾼 부분만(DB 가 떠 있어야 한다: `DB_PORT=45432 DB_PASSWORD=local-only`).
 
 ## 시험
