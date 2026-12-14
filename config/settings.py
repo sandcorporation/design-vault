@@ -185,7 +185,8 @@ SANDCORP_KIT: dict[str, Any] = {
     },
     "MCP": {
         "RESOURCE": MCP_RESOURCE_URL,
-        "ALLOWED_ORIGINS": env.items("MCP_ALLOWED_ORIGINS"),
+        # claude.ai 커넥터가 보내는 Origin 은 늘 허용한다. 토큰 검사는 그대로다.
+        "ALLOWED_ORIGINS": ["https://claude.ai", *env.items("MCP_ALLOWED_ORIGINS")],
         "SERVER_NAME": "design-vault",
         "SERVER_VERSION": "0.1.0",
         # 감사에 값을 남기는 인자. 그 밖(claim_id·design·reason 등)은 길이만 남는다.
